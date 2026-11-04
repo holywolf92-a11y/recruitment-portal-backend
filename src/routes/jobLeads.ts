@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import { authenticate, type AuthRequest } from '../middleware/auth';
 import {
-  runSweep,
+  startSweepBackground,
+  getSweepStatus,
   listJobLeads,
   listRecruiterCompanies,
   listSearchRuns,
   listPublishers,
-  isSweepInFlight,
   invalidatePublishersCache,
   SweepAlreadyRunningError,
   SweepBudgetExceededError,
@@ -137,7 +137,7 @@ router.get('/publishers', authenticate, async (req: AuthRequest, res) => {
 // (so it can grey out the "Run sweep" button across tabs/devices).
 router.get('/sweep/status', authenticate, async (req: AuthRequest, res) => {
   if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Admin role required' });
-  return res.json({ running: isSweepInFlight() });
+  return res.json(getSweepStatus());
 });
 
 // ─── GET /api/jobs/companies ─────────────────────────────────────────────────
@@ -225,11 +225,18 @@ router.post('/sweep', authenticate, async (req: AuthRequest, res) => {
       return res.status(403).json({ error: 'Admin role required' });
     }
     const body = (req.body ?? {}) as SweepRequest;
-    const summary = await runSweep(body);
+    // Non-blocking: the full matrix takes several minutes, far longer than an
+    // HTTP request should stay open (the proxy/browser would time out and the
+    // UI would look like it failed even though the sweep kept running). Start
+    // it in the background and let the frontend poll GET /jobs/sweep/status.
+    const started = startSweepBackground(body);
+    if (!started) {
+      return res.status(409).json({ error: 'sweep_already_running' });
+    }
     // Bust the publishers cache so a new sweep that surfaced new publishers
-    // shows up in the dropdown right away.
+    // shows up in the dropdown once it finishes.
     invalidatePublishersCache();
-    return res.json({ summary });
+    return res.status(202).json({ started: true });
   } catch (err) {
     if (err instanceof SweepAlreadyRunningError) {
       return res.status(409).json({ error: 'sweep_already_running' });

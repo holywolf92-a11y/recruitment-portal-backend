@@ -133,6 +133,14 @@ try {
       logger.info('IMAP intake mailbox polling', { started });
     }).catch((err) => logger.error('Failed to load IMAP intake mailbox polling worker', err));
 
+    // Nightly automatic recruiter-lead sweep (fixes leads going stale between
+    // manual "Run sweep now" clicks). Gate with RUN_LEAD_SWEEP=false.
+    import('./workers/leadSweepScheduler').then(({ startLeadSweepScheduler }) => {
+      startLeadSweepScheduler()
+        .then((started) => logger.info('Lead sweep scheduler', { started }))
+        .catch((err) => logger.error('Lead sweep scheduler failed to start', err));
+    }).catch((err) => logger.error('Failed to load lead sweep scheduler', err));
+
     // WhatsApp bridge disconnect monitor — emails admin when any account goes offline
     import('./workers/whatsappMonitorWorker').then(({ startWhatsAppMonitor }) => {
       startWhatsAppMonitor();

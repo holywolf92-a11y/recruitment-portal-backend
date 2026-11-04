@@ -84,6 +84,38 @@ export class SweepAlreadyRunningError extends Error {
 let sweepInFlight: Promise<SweepSummary> | null = null;
 export function isSweepInFlight(): boolean { return sweepInFlight !== null; }
 
+// Progress + last-result tracking so the frontend can poll a non-blocking sweep
+// instead of holding one HTTP request open for the whole multi-minute run.
+let sweepProgress: { done: number; total: number } = { done: 0, total: 0 };
+let lastSweepSummary: SweepSummary | null = null;
+let lastSweepError: string | null = null;
+let lastSweepStartedAt: string | null = null;
+let lastSweepFinishedAt: string | null = null;
+
+export function getSweepStatus() {
+  return {
+    running: sweepInFlight !== null,
+    progress: { ...sweepProgress },
+    lastSummary: lastSweepSummary,
+    lastError: lastSweepError,
+    lastStartedAt: lastSweepStartedAt,
+    lastFinishedAt: lastSweepFinishedAt,
+  };
+}
+
+// Fire-and-forget: start a sweep and record its outcome in module state.
+// Returns false if one is already running (so the caller can 409 or just poll).
+export function startSweepBackground(req: SweepRequest = {}): boolean {
+  if (sweepInFlight) return false;
+  lastSweepError = null;
+  lastSweepStartedAt = new Date().toISOString();
+  runSweep(req)
+    .then((summary) => { lastSweepSummary = summary; })
+    .catch((err) => { lastSweepError = err instanceof Error ? err.message : String(err); })
+    .finally(() => { lastSweepFinishedAt = new Date().toISOString(); });
+  return true;
+}
+
 export class SweepBudgetExceededError extends Error {
   constructor(public readonly billed: number, public readonly cap: number) {
     super(`Sweep would issue ${billed} billed JSearch calls; cap is ${cap}. Lower pageLoops or numPages.`);
@@ -121,6 +153,7 @@ async function runSweepInner(req: SweepRequest): Promise<SweepSummary> {
     }
   }
   const planned = tasks.slice(0, maxQueries);
+  sweepProgress = { done: 0, total: planned.length };
 
   // Reject before issuing any HTTP call if the request would burn more JSearch
   // quota than the per-sweep budget allows. Stops "5 pages × 5 numPages" from
@@ -221,6 +254,7 @@ async function runSweepInner(req: SweepRequest): Promise<SweepSummary> {
       durationMs: Date.now() - runStart,
     });
 
+    sweepProgress.done += 1;
     await sleep(250); // be polite — well under any rate cap
   }
 
@@ -422,7 +456,7 @@ export async function listJobLeads(filters: LeadFilters = {}) {
       'id, source, source_url, title, employer_name, country_code, country_name, city, position_category, publisher, salary_min, salary_max, salary_currency, posted_at, found_at, fb_post_id, fb_posted_at',
       { count: 'exact' },
     )
-    .order('posted_at', { ascending: false, nullsFirst: false })
+    .order('found_at', { ascending: false, nullsFirst: false })
     .range(offset, offset + limit - 1);
 
   if (filters.countryCode)      q = q.eq('country_code', filters.countryCode);

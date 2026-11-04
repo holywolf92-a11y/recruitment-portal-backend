@@ -227,4 +227,32 @@ router.put('/:id', async (req: Request, res: Response) => {
   }
 });
 
+/**
+ * DELETE /employer-leads/:id
+ * Admin: permanently remove a single employer lead / job requirement row.
+ */
+router.delete('/:id', async (req: Request, res: Response) => {
+  try {
+    const db = supabaseAdminClient();
+    const { id } = req.params;
+
+    const { data, error } = await db
+      .from('employer_leads')
+      .delete()
+      .eq('id', id)
+      .select('id')
+      .single();
+
+    if (error) {
+      if (error.code === 'PGRST116') return res.status(404).json({ error: 'Not found' });
+      throw error;
+    }
+
+    return res.json({ success: true, deletedId: data.id });
+  } catch (error: any) {
+    console.error('Error deleting employer lead:', error);
+    return res.status(500).json({ error: 'Failed to delete job order' });
+  }
+});
+
 export default router;

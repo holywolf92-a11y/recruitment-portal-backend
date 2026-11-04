@@ -7,6 +7,9 @@ const { createClient } = require('@supabase/supabase-js');
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 const API_BASE = String(process.env.MAILBOX_API_BASE || 'https://glorious-flexibility-production.up.railway.app/api').replace(/\/$/, '');
+// /api/cv-inbox requires auth. Mint a personal API token (fal_ext_...) in the
+// portal under Settings > Browser Extension and pass it as PORTAL_API_TOKEN.
+const AUTH_HEADERS = process.env.PORTAL_API_TOKEN ? { Authorization: `Bearer ${process.env.PORTAL_API_TOKEN}` } : {};
 const OUTPUT_ROOT = path.resolve(process.env.MAILBOX_OUTPUT_DIR || path.join(__dirname, 'output', 'mailbox-export'));
 const SHOULD_REQUEUE = String(process.env.MAILBOX_REQUEUE_GENUINE_CVS || 'true').toLowerCase() !== 'false';
 
@@ -119,6 +122,7 @@ function classifyFailure(row) {
 async function retryAttachment(attachmentId) {
   const response = await fetch(`${API_BASE}/cv-inbox/attachments/${attachmentId}/retry`, {
     method: 'POST',
+    headers: AUTH_HEADERS,
   });
 
   const text = await response.text();

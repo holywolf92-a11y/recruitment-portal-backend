@@ -66,9 +66,16 @@ function loadRows(filePath) {
   });
 }
 
+// /api/cv-inbox requires auth. Mint a personal API token (fal_ext_...) in the
+// portal under Settings > Browser Extension and pass it as PORTAL_API_TOKEN.
+const AUTH_HEADERS = process.env.PORTAL_API_TOKEN ? { Authorization: `Bearer ${process.env.PORTAL_API_TOKEN}` } : {};
+
 async function apiRequest(endpoint, options = {}) {
   for (let attempt = 1; attempt <= 4; attempt += 1) {
-    const response = await fetch(`${API_BASE}${endpoint}`, options);
+    const response = await fetch(`${API_BASE}${endpoint}`, {
+      ...options,
+      headers: { ...AUTH_HEADERS, ...(options.headers || {}) },
+    });
     if (response.ok) {
       return response.json();
     }

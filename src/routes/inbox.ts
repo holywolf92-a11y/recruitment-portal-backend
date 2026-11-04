@@ -17,8 +17,19 @@ import {
 } from '../services/inboxAttachmentService';
 import { cvParsingQueue } from '../config/queue';
 import { ParsingJobsService } from '../services/parsingJobsService';
+import { authenticate } from '../middleware/auth';
+import { requireRole } from '../middleware/rbac';
 
 const router = Router();
+
+// Every CV Inbox route needs a signed-in staff user. These routes expose
+// candidate CVs and contact details, and process/retry run paid OpenAI and
+// Google Vision parses, so they must never be reachable anonymously.
+// `authenticate` accepts the portal's Supabase JWT as well as `fal_ext_`
+// personal API tokens (for scripts and other machine callers). Partners,
+// candidates and employers get 403.
+router.use(authenticate);
+router.use(requireRole('admin', 'manager', 'recruiter'));
 
 function chunkArray<T>(arr: T[], size: number): T[][] {
   if (size <= 0) return [arr];
@@ -585,6 +596,12 @@ router.get(
     const { data, error } = await db.storage.from(bucket).createSignedUrl(attachment.storage_path, 300);
     if (error || !data?.signedUrl) {
       return res.status(500).json({ error: 'Failed to generate download URL' });
+    }
+    // `?format=json` returns the signed URL instead of redirecting. The portal
+    // needs this because this route requires an Authorization header, and a
+    // plain <a href> navigation can't send one.
+    if (String(req.query.format || '').toLowerCase() === 'json') {
+      return res.json({ url: data.signedUrl, expires_in: 300 });
     }
     // 302 redirect — browser downloads directly from Supabase, zero Railway egress
     return res.redirect(302, data.signedUrl);

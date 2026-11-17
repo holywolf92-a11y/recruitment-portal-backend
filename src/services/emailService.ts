@@ -35,6 +35,11 @@ export function getEmailProvider(): EmailProvider | 'none' {
   return 'none';
 }
 
+/** Kill switch: EMAIL_SENDING_DISABLED=true stops ALL outbound email (nothing is sent or retried). */
+export function isEmailSendingDisabled(): boolean {
+  return /^(1|true|yes|on)$/i.test((process.env.EMAIL_SENDING_DISABLED || '').trim());
+}
+
 class EmailService {
   private transporter: nodemailer.Transporter | null = null;
 
@@ -153,6 +158,20 @@ class EmailService {
   }
 
   async sendEmailDetailed(options: EmailOptions): Promise<EmailSendResult> {
+    if (isEmailSendingDisabled()) {
+      console.warn('[EmailService] Email sending is DISABLED (EMAIL_SENDING_DISABLED) — NOT sent', {
+        to: options.to,
+        subject: options.subject,
+      });
+      return {
+        sent: false,
+        provider: getEmailProvider() === 'resend' ? 'resend' : 'google-smtp',
+        from: EmailService.PRIMARY_FROM_EMAIL,
+        to: options.to,
+        subject: options.subject,
+      };
+    }
+
     const MAX_ATTEMPTS = 2;
     let lastError: any;
 

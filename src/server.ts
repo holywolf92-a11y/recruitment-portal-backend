@@ -105,9 +105,11 @@ try {
     logger.info(`Server listening on port ${PORT}`);
 
     // Log email provider status (all outbound email is sent as cv@falishamanpower.com)
-    import('./services/emailService').then(({ getEmailProvider }) => {
+    import('./services/emailService').then(({ getEmailProvider, isEmailSendingDisabled }) => {
       const provider = getEmailProvider();
-      if (provider === 'none') {
+      if (isEmailSendingDisabled()) {
+        logger.warn('Email sending: DISABLED (EMAIL_SENDING_DISABLED=true) — no email will be sent');
+      } else if (provider === 'none') {
         logger.warn('Email provider: NOT configured — set CV_SMTP_PASSWORD (Google app password for cv@falishamanpower.com)');
       } else {
         logger.info(`Email provider: ${provider} (from cv@falishamanpower.com)`);

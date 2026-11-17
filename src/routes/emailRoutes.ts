@@ -1,6 +1,6 @@
 import express, { Router, Request, Response } from 'express';
 import { supabaseAdminClient } from '../config/database';
-import { emailService } from '../services/emailService';
+import { emailService, getEmailProvider } from '../services/emailService';
 import { getMailboxCheckpoint, getWatchdogSummary, HOSTINGER_PROVIDER } from '../services/emailReplyAuditService';
 import { asyncHandler } from '../utils/errorHandling';
 import { countUnreadHostingerMessages, isHostingerImapConfigured } from '../services/hostingerMailboxService';
@@ -345,10 +345,16 @@ emailRouter.get('/reply-trace/:candidateId', asyncHandler(async (req: Request, r
 }));
 
 /**
- * Test Hostinger SMTP configuration
- * POST /api/email/test-email
+ * Send a test email from cv@falishamanpower.com.
+ * POST /api/email/test-email   (X-Admin-Token header required — otherwise this
+ * would let anyone send arbitrary email from the company mailbox)
  */
 emailRouter.post('/test-email', async (req: Request, res: Response) => {
+  const token = (req.headers['x-admin-token'] as string) || '';
+  const expected = process.env.ADMIN_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!expected || token !== expected) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
   try {
     const parsedBody = (() => {
       if (typeof req.body === 'string') {
@@ -374,24 +380,31 @@ emailRouter.post('/test-email', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Please provide a valid recipient email address' });
     }
 
-    await emailService.sendEmail({
+    const result = await emailService.sendEmailDetailed({
       to,
       subject,
       text: message,
       html: `<p>${message}</p>`,
     });
 
+    if (!result.sent) {
+      return res.status(502).json({
+        success: false,
+        mode: result.provider,
+        from: result.from,
+        error: 'Test email was NOT sent — check the backend logs for the provider error',
+      });
+    }
     return res.json({
       success: true,
-      mode: process.env.RESEND_API_KEY ? 'resend' : 'hostinger-smtp',
-      message: process.env.RESEND_API_KEY
-        ? 'Test email sent successfully via Resend'
-        : 'Test email sent successfully via Hostinger SMTP',
+      mode: result.provider,
+      from: result.from,
+      message: `Test email sent from ${result.from} via ${result.provider}`,
     });
   } catch (error: any) {
     return res.status(500).json({
       error: error?.message || 'Failed to send test email',
-      mode: process.env.RESEND_API_KEY ? 'resend' : 'hostinger-smtp',
+      mode: getEmailProvider(),
     });
   }
 });

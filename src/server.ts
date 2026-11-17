@@ -104,12 +104,15 @@ try {
   app.listen(PORT, '0.0.0.0', () => {
     logger.info(`Server listening on port ${PORT}`);
 
-    // Log email provider status
-    if (process.env.HOSTINGER_SMTP_USER && process.env.HOSTINGER_SMTP_PASSWORD) {
-      logger.info(`Email provider: Hostinger SMTP (${process.env.HOSTINGER_SMTP_USER})`);
-    } else {
-      logger.warn('Email provider: Hostinger SMTP credentials not set (HOSTINGER_SMTP_USER / HOSTINGER_SMTP_PASSWORD)');
-    }
+    // Log email provider status (all outbound email is sent as cv@falishamanpower.com)
+    import('./services/emailService').then(({ getEmailProvider }) => {
+      const provider = getEmailProvider();
+      if (provider === 'none') {
+        logger.warn('Email provider: NOT configured — set CV_SMTP_PASSWORD (Google app password for cv@falishamanpower.com)');
+      } else {
+        logger.info(`Email provider: ${provider} (from cv@falishamanpower.com)`);
+      }
+    }).catch(() => undefined);
 
     import('./workers/hostingerPollingWorker').then(({ ensureHostingerPollingStarted, getHostingerPollingIntervalMinutes, isHostingerPollingEnabled }) => {
       if (!isHostingerPollingEnabled()) {

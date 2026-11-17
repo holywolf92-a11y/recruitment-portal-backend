@@ -10,13 +10,29 @@ interface EmailOptions {
   auditPayload?: Record<string, unknown>;
 }
 
+export type EmailProvider = 'google-smtp' | 'resend';
+
 export interface EmailSendResult {
   sent: boolean;
-  provider: 'resend' | 'hostinger-smtp';
+  provider: EmailProvider;
   from: string;
   to: string;
   subject: string;
   providerMessageId?: string;
+}
+
+/**
+ * Which transport outbound email uses.
+ *  - google-smtp: the cv@falishamanpower.com Google Workspace mailbox over smtp.gmail.com:465
+ *    (needs CV_SMTP_PASSWORD = a Google app password for cv@). Preferred: no DNS setup,
+ *    and every sent email lands in cv@'s Sent folder. Railway Pro allows outbound SMTP.
+ *  - resend: Resend HTTP API (RESEND_API_KEY) — only works once falishamanpower.com is
+ *    verified on Resend.
+ */
+export function getEmailProvider(): EmailProvider | 'none' {
+  if ((process.env.CV_SMTP_PASSWORD || '').trim()) return 'google-smtp';
+  if (process.env.RESEND_API_KEY) return 'resend';
+  return 'none';
 }
 
 class EmailService {
@@ -40,12 +56,6 @@ class EmailService {
     return EmailService.PRIMARY_FROM_EMAIL;
   }
 
-  /**
-   * Send via Resend HTTP API (HTTPS port 443 — works on Railway).
-   * Railway blocks all outbound SMTP ports (25, 465, 587), so SMTP is not
-   * usable in production. Resend's REST API is the workaround.
-   * Requires RESEND_API_KEY env var and domain falishamanpower.com verified on Resend.
-   */
   private async auditOutboundEmail(options: EmailOptions, result: EmailSendResult): Promise<void> {
     const externalId = `email_outbound_${result.provider}_${result.providerMessageId || crypto.randomUUID()}`;
 
@@ -73,6 +83,7 @@ class EmailService {
     }
   }
 
+  /** Resend HTTP API. Requires RESEND_API_KEY and falishamanpower.com verified on Resend. */
   private async sendViaResend(options: EmailOptions): Promise<EmailSendResult> {
     const apiKey = process.env.RESEND_API_KEY!;
     const fromEmail = this.getFromEmail();
@@ -117,26 +128,26 @@ class EmailService {
   private getTransporter(): nodemailer.Transporter {
     // Lazy-initialize so env vars are available (dotenv loads after imports)
     if (!this.transporter) {
-      const { HOSTINGER_SMTP_USER, HOSTINGER_SMTP_PASSWORD } = process.env;
-
-      if (!HOSTINGER_SMTP_USER || !HOSTINGER_SMTP_PASSWORD) {
-        throw new Error('Email service not configured. Please set HOSTINGER_SMTP_USER and HOSTINGER_SMTP_PASSWORD.');
+      // Google shows app passwords as "abcd efgh ijkl mnop" — strip the spaces.
+      const pass = (process.env.CV_SMTP_PASSWORD || '').replace(/\s+/g, '');
+      if (!pass) {
+        throw new Error('Email not configured: set CV_SMTP_PASSWORD (Google app password for cv@falishamanpower.com).');
       }
 
       this.transporter = nodemailer.createTransport({
-        host: 'smtp.hostinger.com',
+        host: 'smtp.gmail.com',
         port: 465,
-        secure: true,  // SSL on port 465
+        secure: true, // SSL on port 465
         auth: {
-          user: HOSTINGER_SMTP_USER,
-          pass: HOSTINGER_SMTP_PASSWORD,
+          user: EmailService.PRIMARY_FROM_EMAIL,
+          pass,
         },
-        connectionTimeout: 15000,  // 15s to establish TCP connection
-        greetingTimeout: 10000,    // 10s for SMTP greeting
-        socketTimeout: 30000,      // 30s of inactivity before abort
+        connectionTimeout: 15000, // 15s to establish TCP connection
+        greetingTimeout: 10000,   // 10s for SMTP greeting
+        socketTimeout: 30000,     // 30s of inactivity before abort
       });
 
-      console.log('[EmailService] Hostinger SMTP transporter initialized (local dev)');
+      console.log(`[EmailService] Google Workspace SMTP transporter initialized (${EmailService.PRIMARY_FROM_EMAIL})`);
     }
     return this.transporter;
   }
@@ -148,30 +159,36 @@ class EmailService {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       try {
         let result: EmailSendResult;
+        const provider = getEmailProvider();
 
-        // Production: use Resend HTTP API (Railway blocks SMTP ports 25/465/587)
-        if (process.env.RESEND_API_KEY) {
-          result = await this.sendViaResend(options);
-        } else {
-          // Local dev fallback: Hostinger SMTP (only works outside Railway)
+        if (provider === 'google-smtp') {
           const fromAddress = this.getFromEmail();
-          const transporter = this.getTransporter();
-          const info = await transporter.sendMail({
+          const info = await this.getTransporter().sendMail({
             from: `"${EmailService.FROM_NAME}" <${fromAddress}>`,
+            replyTo: fromAddress,
             to: options.to,
             subject: options.subject,
             text: options.text,
             html: options.html,
           });
-          console.log('[EmailService] Email sent via SMTP:', info.messageId);
+          console.log('[EmailService] Email sent via Google Workspace SMTP', {
+            id: info.messageId,
+            to: options.to,
+            subject: options.subject,
+            from: fromAddress,
+          });
           result = {
             sent: true,
-            provider: 'hostinger-smtp',
+            provider: 'google-smtp',
             from: fromAddress,
             to: options.to,
             subject: options.subject,
             providerMessageId: info.messageId || undefined,
           };
+        } else if (provider === 'resend') {
+          result = await this.sendViaResend(options);
+        } else {
+          throw new Error('Email not configured: set CV_SMTP_PASSWORD (or RESEND_API_KEY with falishamanpower.com verified).');
         }
 
         await this.auditOutboundEmail(options, result);
@@ -191,7 +208,7 @@ class EmailService {
     console.error('[EmailService] All send attempts failed. Email NOT sent to:', options.to, '| Error:', lastError?.message);
     return {
       sent: false,
-      provider: process.env.RESEND_API_KEY ? 'resend' : 'hostinger-smtp',
+      provider: getEmailProvider() === 'resend' ? 'resend' : 'google-smtp',
       from: EmailService.PRIMARY_FROM_EMAIL,
       to: options.to,
       subject: options.subject,

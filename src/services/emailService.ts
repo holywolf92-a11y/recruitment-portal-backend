@@ -22,22 +22,21 @@ export interface EmailSendResult {
 class EmailService {
   private transporter: nodemailer.Transporter | null = null;
 
-  private static readonly PRIMARY_FROM_EMAIL = 'support@falishajobs.com';
+  // Every outbound email (candidates, employers, alerts) is sent from this one address.
+  // support@falishajobs.com is retired as a sender — do not reintroduce it.
+  private static readonly PRIMARY_FROM_EMAIL = 'cv@falishamanpower.com';
+  private static readonly FROM_NAME = 'Falisha Manpower';
 
   private getFromEmail(): string {
-    // Enforce a single canonical From address system-wide.
-    // Resend domain verification must be completed for this to appear correctly.
+    // Enforce a single canonical From address system-wide. A stale EMAIL_FROM
+    // env var (e.g. the old support@falishajobs.com) is ignored rather than
+    // allowed to block every send. Resend must have falishamanpower.com verified.
     const configured = (process.env.EMAIL_FROM || '').trim();
-    const fromEmail = configured || EmailService.PRIMARY_FROM_EMAIL;
-
-    // Hard guarantee: never send from any other address.
-    if (fromEmail.toLowerCase() !== EmailService.PRIMARY_FROM_EMAIL) {
-      throw new Error(
-        `Invalid EMAIL_FROM. This system is locked to ${EmailService.PRIMARY_FROM_EMAIL}. ` +
-          `Got: ${fromEmail}`
+    if (configured && configured.toLowerCase() !== EmailService.PRIMARY_FROM_EMAIL) {
+      console.warn(
+        `[EmailService] Ignoring EMAIL_FROM=${configured}; sender is locked to ${EmailService.PRIMARY_FROM_EMAIL}`
       );
     }
-
     return EmailService.PRIMARY_FROM_EMAIL;
   }
 
@@ -45,7 +44,7 @@ class EmailService {
    * Send via Resend HTTP API (HTTPS port 443 — works on Railway).
    * Railway blocks all outbound SMTP ports (25, 465, 587), so SMTP is not
    * usable in production. Resend's REST API is the workaround.
-   * Requires RESEND_API_KEY env var and domain falishajobs.com verified on Resend.
+   * Requires RESEND_API_KEY env var and domain falishamanpower.com verified on Resend.
    */
   private async auditOutboundEmail(options: EmailOptions, result: EmailSendResult): Promise<void> {
     const externalId = `email_outbound_${result.provider}_${result.providerMessageId || crypto.randomUUID()}`;
@@ -84,7 +83,7 @@ class EmailService {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: `Falisha Jobs <${fromEmail}>`,
+        from: `${EmailService.FROM_NAME} <${fromEmail}>`,
         reply_to: fromEmail,
         to: [options.to],
         subject: options.subject,
@@ -158,7 +157,7 @@ class EmailService {
           const fromAddress = this.getFromEmail();
           const transporter = this.getTransporter();
           const info = await transporter.sendMail({
-            from: `"Falisha Jobs" <${fromAddress}>`,
+            from: `"${EmailService.FROM_NAME}" <${fromAddress}>`,
             to: options.to,
             subject: options.subject,
             text: options.text,
@@ -327,10 +326,10 @@ class EmailService {
             <div style="background-color: #f9fafb; padding: 24px 32px; border-top: 1px solid #e5e7eb; text-align: center;">
               <p style="margin: 0 0 8px 0; font-size: 14px; color: #6b7280;">
                 Best regards,<br>
-                <strong style="color: #111827;">Falisha Jobs</strong>
+                <strong style="color: #111827;">Falisha Manpower</strong>
               </p>
               <p style="margin: 8px 0 0 0; font-size: 12px; color: #9ca3af;">
-                For enquiries, contact us at support@falishajobs.com
+                For enquiries, contact us at cv@falishamanpower.com
               </p>
             </div>
           </div>
@@ -356,8 +355,8 @@ ${candidates.map((c, i) => {
 }).join('\n\n')}
 
 Best regards,
-Falisha Jobs
-support@falishajobs.com
+Falisha Manpower
+cv@falishamanpower.com
     `.trim();
 
     return this.sendEmail({

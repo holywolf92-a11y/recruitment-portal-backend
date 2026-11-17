@@ -79,7 +79,7 @@ function buildEmail(candidateName: string | null): { subject: string; html: stri
         <tr>
           <td style="background:#f9f9f9;padding:20px 40px;border-top:1px solid #e8e8e8;text-align:center;">
             <p style="color:#999999;font-size:12px;margin:0;">
-              Falisha Manpower &bull; support@falishajobs.com
+              Falisha Manpower &bull; cv@falishamanpower.com
             </p>
           </td>
         </tr>
@@ -102,7 +102,7 @@ function buildEmail(candidateName: string | null): { subject: string; html: stri
     '',
     'Thank you.',
     'Falisha Manpower',
-    'support@falishajobs.com',
+    'cv@falishamanpower.com',
   ].join('\n');
 
   return { subject, html, text };

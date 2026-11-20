@@ -110,7 +110,7 @@ const FALISHA_KNOWLEDGE_BASE: KnowledgeBase = {
       intents: ['office_contact'],
       tags: ['contact', 'email', 'phone', 'support'],
       facts: [
-        'Canonical support email: support@falishajobs.com.',
+        'Canonical support email: cv@falishamanpower.com.',
         'Public contact phone used in employer-safe CV footer: +923303333335.',
         'Canonical frontend URL: https://falishajobs.up.railway.app.',
       ],

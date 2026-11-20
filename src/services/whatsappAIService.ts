@@ -9,7 +9,7 @@ import { SOCIAL_LINKS } from '../config/socialLinks';
 const logger = createLogger('WhatsAppAIService');
 const FRONTEND_URL = resolveFrontendUrl(process.env.FRONTEND_URL || process.env.PUBLIC_FRONTEND_URL || undefined);
 const JOBS_URL = process.env.WHATSAPP_BOT_JOBS_URL || `${FRONTEND_URL}/jobs`;
-const SUPPORT_EMAIL = 'support@falishajobs.com';
+const SUPPORT_EMAIL = 'cv@falishamanpower.com';
 const SUPPORT_PHONE = '+923303333335';
 
 export type AIUserRole = 'candidate' | 'employer' | 'partner' | null;
@@ -347,7 +347,7 @@ For any information or assistance, please feel free to contact us:
 📞 0300-5547806
 📞 0300-5787762
 📞 051-4927145-6
-📧 Support@falishajobs.com
+📧 cv@falishamanpower.com
 
 📍 Office No. 10, 11 & 12, 1st Floor, Umer Farooq Plaza, Murree Road, Chandni Chowk, Rawalpindi, Pakistan
 Near Mezan Bank
@@ -533,7 +533,7 @@ For any information or assistance, please feel free to contact us:
 📞 0300-5547806
 📞 0300-5787762
 📞 051-4927145-6
-📧 Support@falishajobs.com
+📧 cv@falishamanpower.com
 
 📍 Office No. 10, 11 & 12, 1st Floor, Umer Farooq Plaza, Murree Road, Chandni Chowk, Rawalpindi, Pakistan
 Near Mezan Bank

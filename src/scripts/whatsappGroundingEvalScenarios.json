@@ -89,7 +89,7 @@
     "expectedIntent": "office_contact",
     "expectedAction": "deterministic",
     "expectedSupportLevel": "grounded",
-    "mustInclude": ["support@falishajobs.com", "+923303333335"]
+    "mustInclude": ["cv@falishamanpower.com", "+923303333335"]
   },
   {
     "id": "candidate_office_hours_unsupported_01",
@@ -173,7 +173,7 @@
     "expectedIntent": "office_contact",
     "expectedAction": "deterministic",
     "expectedSupportLevel": "grounded",
-    "mustInclude": ["support@falishajobs.com", "cannot verify an office address"],
+    "mustInclude": ["cv@falishamanpower.com", "cannot verify an office address"],
     "mustNotInclude": ["street", "road", "lahore"]
   },
   {
@@ -283,7 +283,7 @@
     "expectedIntent": "office_contact",
     "expectedAction": "deterministic",
     "expectedSupportLevel": "grounded",
-    "mustInclude": ["support@falishajobs.com", "+923303333335"]
+    "mustInclude": ["cv@falishamanpower.com", "+923303333335"]
   },
   {
     "id": "unknown_hours_01",

@@ -792,6 +792,39 @@ test('no successful poll for more than 26 hours sends an alert', async () => {
   assert.match(ctx.alerts[0].text, /No successful poll for about 30 hours/);
 });
 
+test('a PDF whose name does not look like a CV is read by content before it is left out', async () => {
+  const run = async (contentSaysCv) => {
+    const intake = createFakeIntake();
+    const kinds = new Map();
+    const checked = [];
+    const handler = createCvIntakeMessageHandler({
+      inboxSource: 'email', provider: 'imap-intake', mailbox: 'info/INBOX', account: 'info@falishamanpower.com',
+      deps: {
+        ...intake.deps,
+        async enqueueCvParsingJob(id) {
+          if (kinds.get(id) !== 'cv') return { status: 'skipped_non_cv' };
+          intake.enqueued.push(id);
+          return { status: 'queued' };
+        },
+        async isCvByContent(input) { checked.push(input.fileName); return contentSaysCv; },
+        async markAttachmentAsCv(id) { kinds.set(id, 'cv'); },
+      },
+    });
+    const content = PDF('kamran');
+    const summary = { uid: 1, messageId: 'm1@example.com', subject: 'Driver job', from: 'a@example.com', to: '', receivedAt: null };
+    await handler({
+      summary, uidValidity: '1',
+      loadFullMessage: async () => ({ ...summary, bodyText: '', references: [], attachments: [{ filename: 'Kamran pdf.pdf', mimeType: 'application/pdf', content }] }),
+    });
+    return { intake, checked };
+  };
+  const cv = await run(true);
+  assert.deepEqual(cv.checked, ['Kamran pdf.pdf']);
+  assert.equal(cv.intake.enqueued.length, 1);
+  const brochure = await run(false);
+  assert.equal(brochure.intake.enqueued.length, 0);
+});
+
 test('BODYSTRUCTURE pre-filter keeps documents, drops plain mail and images', () => {
   assert.equal(mayContainIntakeCvAttachment([]), false);
   assert.equal(mayContainIntakeCvAttachment([{ filename: 'photo.jpg', mimeType: 'image/jpeg', size: 1 }]), false);

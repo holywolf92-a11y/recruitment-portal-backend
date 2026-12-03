@@ -3,7 +3,8 @@
  *
  * Each PDF/DOC/DOCX attachment goes through the same path as the other sources:
  * createInboxMessage → createAttachment → enqueueCvParsingJobForAttachment. The existing
- * classification decides what is a CV; enqueue skips the rest.
+ * classification decides what is a CV by file name; PDFs it doesn't recognise are read (isCvByContent)
+ * before they are left out.
  *
  * Idempotent on retry: the inbox message is keyed by Message-ID (external_message_id). A message
  * left 'pending' by a failed attempt is resumed, and attachments stored by that attempt are found
@@ -11,6 +12,7 @@
  */
 
 import type { MessageContext, MessageOutcome } from '../workers/mailboxPollingEngine';
+import { isPdfFile } from './cvContentCheck';
 import { isIntakeCvAttachment, sanitizePathSegment, sha256Hex } from './imapMailboxService';
 
 const MAX_BODY_TEXT_CHARS = 20000;
@@ -45,6 +47,9 @@ export interface CvIntakeDeps {
   }): Promise<{ id: string } | null>;
   findCvAttachmentBySha256(sha256: string): Promise<{ id: string; inbox_message_id: string | null } | null>;
   enqueueCvParsingJob(attachmentId: string): Promise<{ status: string }>;
+  /** Content check for PDFs whose file name doesn't look like a CV (see cvContentCheck.ts). */
+  isCvByContent?(input: { content: Buffer; fileName: string; mimeType?: string | null }): Promise<boolean>;
+  markAttachmentAsCv?(attachmentId: string): Promise<void>;
   isDuplicateError(err: unknown): boolean;
 }
 
@@ -170,7 +175,18 @@ export function createCvIntakeMessageHandler(options: CvIntakeHandlerOptions) {
         attachmentId = prior.id;
       }
 
-      const enqueue = await deps.enqueueCvParsingJob(attachmentId);
+      let enqueue = await deps.enqueueCvParsingJob(attachmentId);
+      // The file name didn't look like a CV. Read the file itself before giving up on it.
+      if (
+        enqueue.status === 'skipped_non_cv' &&
+        deps.isCvByContent &&
+        deps.markAttachmentAsCv &&
+        isPdfFile(attachment.filename, attachment.mimeType) &&
+        (await deps.isCvByContent({ content: attachment.content, fileName: attachment.filename, mimeType: attachment.mimeType }))
+      ) {
+        await deps.markAttachmentAsCv(attachmentId);
+        enqueue = await deps.enqueueCvParsingJob(attachmentId);
+      }
       storedCount++;
       results.push({ fileName: attachment.filename, attachmentId, result: enqueue.status });
     }

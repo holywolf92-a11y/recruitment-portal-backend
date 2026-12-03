@@ -8,9 +8,14 @@
  *   GET  /api/mailbox-admin/:id/status         — one mailbox (id: "info", "hostinger", ...)
  *   POST /api/mailbox-admin/:id/poll           — poll now (background; ?wait=true waits for the result)
  *   POST /api/mailbox-admin/:id/checkpoint     — body { lastSeenUid }: move the checkpoint forward past a stuck message
+ *   POST /api/mailbox-admin/requeue-cvs        — body { attachmentIds } (max 10): read stored CV files that were never
+ *                                                parsed; PDFs not marked as CV are checked by content first
  */
 
 import { Router, Request, Response } from 'express';
+import { supabaseAdminClient } from '../config/database';
+import { isCvByContent, isPdfFile } from '../services/cvContentCheck';
+import { enqueueCvParsingJobForAttachment } from '../services/inboxAttachmentService';
 import { asyncHandler, createLogger } from '../utils/errorHandling';
 import {
   getLocalMailboxState,
@@ -35,6 +40,53 @@ function requireAdminToken(req: Request, res: Response, next: () => void) {
   }
   next();
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POST /api/mailbox-admin/requeue-cvs
+// ─────────────────────────────────────────────────────────────────────────────
+router.post(
+  '/requeue-cvs',
+  requireAdminToken,
+  asyncHandler(async (req: Request, res: Response) => {
+    const ids: string[] = Array.isArray(req.body?.attachmentIds) ? req.body.attachmentIds.map(String) : [];
+    if (ids.length === 0 || ids.length > 10) {
+      return res.status(400).json({ error: 'attachmentIds must list 1 to 10 attachments' });
+    }
+
+    const db = supabaseAdminClient();
+    const results: Array<{ id: string; result: string }> = [];
+    for (const id of ids) {
+      try {
+        const { data: att, error } = await db
+          .from('inbox_attachments')
+          .select('id, candidate_id, file_name, mime_type, attachment_kind, storage_bucket, storage_path')
+          .eq('id', id)
+          .maybeSingle();
+        if (error) throw error;
+        if (!att) { results.push({ id, result: 'not_found' }); continue; }
+        if (att.candidate_id) { results.push({ id, result: 'already_linked' }); continue; }
+
+        if (att.attachment_kind !== 'cv') {
+          if (!isPdfFile(att.file_name, att.mime_type)) { results.push({ id, result: 'not_pdf' }); continue; }
+          const file = await db.storage.from(att.storage_bucket).download(att.storage_path);
+          if (file.error || !file.data) throw file.error || new Error('file missing in storage');
+          const content = Buffer.from(await file.data.arrayBuffer());
+          if (!(await isCvByContent({ content, fileName: att.file_name, mimeType: att.mime_type }))) {
+            results.push({ id, result: 'not_a_cv' });
+            continue;
+          }
+          const marked = await db.from('inbox_attachments').update({ attachment_kind: 'cv', document_type: null }).eq('id', id);
+          if (marked.error) throw marked.error;
+        }
+        const enqueue = await enqueueCvParsingJobForAttachment(id, { force: false, expiresInSeconds: 3600 });
+        results.push({ id, result: enqueue.status });
+      } catch (err) {
+        results.push({ id, result: `error: ${err instanceof Error ? err.message : String((err as any)?.message || err)}` });
+      }
+    }
+    return res.json({ results });
+  })
+);
 
 function listMailboxes(): MailboxDefinition[] {
   return [...getIntakeMailboxDefinitions(), getHostingerMailboxDefinition()];

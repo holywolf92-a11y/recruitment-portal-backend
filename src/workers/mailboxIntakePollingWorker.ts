@@ -1,7 +1,7 @@
 /**
  * CV intake mailboxes polled over IMAP (read-only), e.g. info@falishamanpower.com on Google Workspace.
  *
- * Mailboxes come from env: IMAP_INTAKE_MAILBOXES (default "INFO") lists ids; each id reads
+ * Mailboxes come from env: IMAP_INTAKE_MAILBOXES (default "INFO,CV": info@ and cv@) lists ids; each id reads
  * <ID>_IMAP_* variables, e.g. for INFO:
  *   INFO_IMAP_USER, INFO_IMAP_PASSWORD (Google app password)  — required
  *   INFO_IMAP_HOST (imap.gmail.com), INFO_IMAP_PORT (993), INFO_IMAP_SECURE (true)
@@ -15,6 +15,7 @@
 import { supabaseAdminClient } from '../config/database';
 import { createInboxMessage } from '../services/inboxService';
 import { createAttachment, enqueueCvParsingJobForAttachment } from '../services/inboxAttachmentService';
+import { isCvByContent } from '../services/cvContentCheck';
 import { createCvIntakeMessageHandler, CvIntakeDeps } from '../services/cvIntakeMailboxHandler';
 import { mayContainIntakeCvAttachment } from '../services/imapMailboxService';
 import { AppError, ErrorType, createLogger } from '../utils/errorHandling';
@@ -58,6 +59,14 @@ const intakeDeps: CvIntakeDeps = {
   },
   enqueueCvParsingJob: (attachmentId) =>
     enqueueCvParsingJobForAttachment(attachmentId, { force: false, expiresInSeconds: 3600 }),
+  isCvByContent,
+  async markAttachmentAsCv(attachmentId) {
+    const { error } = await supabaseAdminClient()
+      .from('inbox_attachments')
+      .update({ attachment_kind: 'cv', document_type: null })
+      .eq('id', attachmentId);
+    if (error) throw error;
+  },
   isDuplicateError: (err) =>
     (err instanceof AppError && err.type === ErrorType.DUPLICATE) ||
     /already exists|duplicate/i.test(String((err as any)?.message || '')),
@@ -79,7 +88,7 @@ function parseStartDate(value: string, envName: string): Date | null {
 }
 
 export function listIntakeMailboxIds(): string[] {
-  return String(process.env.IMAP_INTAKE_MAILBOXES || 'INFO')
+  return String(process.env.IMAP_INTAKE_MAILBOXES || 'INFO,CV')
     .split(',')
     .map((id) => id.trim().toUpperCase())
     .filter((id) => /^[A-Z0-9_]+$/.test(id));

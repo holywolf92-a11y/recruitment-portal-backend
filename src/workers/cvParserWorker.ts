@@ -2352,6 +2352,9 @@ export function startCvParserWorker() {
                   candidateId: newCandidate.id,
                   attachmentId,
                 });
+              } else if (process.env.DISABLE_AI_PHOTO_EXTRACTION === 'true') {
+                // Up to 10 high-detail images per CV: same switch as the hybrid extractor, to avoid OpenAI vision cost.
+                console.log(`[CVParser] No photo found for candidate ${newCandidate.id}. AI page scan is disabled (DISABLE_AI_PHOTO_EXTRACTION=true).`);
               } else {
                 // Secondary fallback: OpenAI Vision scan of rendered PDF pages via Puppeteer
                 console.log(`[CVParser] Hybrid extraction produced no photo for candidate ${newCandidate.id}. Falling back to AI page scan...`);

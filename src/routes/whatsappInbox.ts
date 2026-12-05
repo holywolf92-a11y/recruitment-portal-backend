@@ -14,6 +14,7 @@ import {
   recordTemplateMessage,
   getConversation,
   getMessageMediaUrl,
+  getLastInboundBusinessNumberId,
 } from '../services/whatsappInboxService';
 import { sendMessage, sendTemplateMessage } from '../services/whatsappService';
 
@@ -85,9 +86,9 @@ router.post(
   '/conversations/:id/send-text',
   asyncHandler(async (req: AuthRequest, res: Response) => {
     const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
-    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+    const defaultPhoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
 
-    if (!accessToken || !phoneNumberId) {
+    if (!accessToken || !defaultPhoneNumberId) {
       return res.status(500).json({ error: 'WhatsApp credentials not configured' });
     }
 
@@ -103,6 +104,9 @@ router.post(
     if (!withinWindow) {
       return res.status(400).json({ error: '24h_window_expired', require_template: true });
     }
+
+    // Reply from the number the customer wrote to; the window is per business number.
+    const phoneNumberId = (await getLastInboundBusinessNumberId(conversation.id)) || defaultPhoneNumberId;
 
     const sendRes = await sendMessage(phoneNumberId, accessToken, conversation.phone_number, text);
     const metaMessageId = sendRes?.messages?.[0]?.id ?? null;

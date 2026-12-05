@@ -97,6 +97,16 @@ function getWamid(body: any): string | undefined {
   }
 }
 
+/**
+ * The business number the webhook event was sent to. The app serves more than one
+ * number (the old 0312 and the coexistence 0330), and a free-form reply only works
+ * from the number the customer wrote to, because the 24h window is per number.
+ */
+function getReceivingPhoneNumberId(body: any): string | undefined {
+  const id = body?.entry?.[0]?.changes?.[0]?.value?.metadata?.phone_number_id;
+  return typeof id === 'string' && id.trim() ? id.trim() : undefined;
+}
+
 function extractStatusUpdate(body: any): { id: string; status: string; timestamp?: string; errorCode?: number; errorMessage?: string } | null {
   try {
     const st = body?.entry?.[0]?.changes?.[0]?.value?.statuses?.[0];
@@ -153,11 +163,14 @@ router.post(
   verifySignature,
   asyncHandler(async (req: Request, res: Response) => {
     const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
-    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+    const defaultPhoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
 
-    if (!accessToken || !phoneNumberId) {
+    if (!accessToken || !defaultPhoneNumberId) {
       return res.status(500).json({ error: 'WhatsApp credentials not configured' });
     }
+
+    // Reply from the number that received the message; fall back to the default number.
+    const phoneNumberId = getReceivingPhoneNumberId(req.body) || defaultPhoneNumberId;
 
     // Status updates (delivery/read) do not include `messages[]`
     const statusUpdate = extractStatusUpdate(req.body);

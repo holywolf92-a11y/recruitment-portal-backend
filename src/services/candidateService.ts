@@ -41,7 +41,38 @@ export function normalizePhoneE164(phone: string): string | null {
   } else if (digitsOnly.length === 13 && digitsOnly.startsWith('923')) {
     return `+${digitsOnly}`;
   }
+  // Country code plus a stray trunk 0: "+92 0300 1234567" → +923001234567
+  if (digitsOnly.length === 13 && digitsOnly.startsWith('9203')) {
+    return `+92${digitsOnly.slice(3)}`;
+  }
+  // International dialing prefix: "0092 300 1234567" → +923001234567
+  if (digitsOnly.length === 14 && digitsOnly.startsWith('00923')) {
+    return `+${digitsOnly.slice(2)}`;
+  }
   return null;
+}
+
+/**
+ * The phone value to save on a candidate. normalizePhoneE164 only understands Pakistan
+ * numbers (it is also used for matching, so it stays strict); on its own it turned every
+ * overseas number (Qatar, Saudi, UAE…) into null and the candidate was saved without one.
+ * Here: Pakistan → strict E.164; any other number that carries its country code
+ * ("+974 5512 3456", "00974…") → +<digits>; anything else is kept as typed.
+ */
+export function normalizePhoneForStorage(phone: string | null | undefined): string | null {
+  const raw = String(phone ?? '').trim();
+  if (!raw) return null;
+
+  const pakistan = normalizePhoneE164(raw);
+  if (pakistan) return pakistan;
+
+  let digits = raw.replace(/\D/g, '');
+  if (!digits) return null;
+  if (/^(\+|00)/.test(raw)) {
+    if (raw.startsWith('00')) digits = digits.slice(2);
+    if (digits.length >= 8 && digits.length <= 15 && !digits.startsWith('0')) return `+${digits}`;
+  }
+  return raw;
 }
 
 // Words/abbreviations that should stay ALL-CAPS in position titles
@@ -449,7 +480,7 @@ export async function createCandidate(data: CreateCandidateData, userId?: string
   // Normalize identifiers
   const cnicNormalized = data.cnic ? normalizeCNIC(data.cnic) : null;
   const passportNormalized = data.passport ? normalizePassport(data.passport) : null;
-  const phoneNormalized = data.phone ? normalizePhoneE164(data.phone) : null;
+  const phoneNormalized = normalizePhoneForStorage(data.phone);
 
   // Check for duplicates
   const duplicates = await checkForDuplicates(data.cnic, data.passport);
@@ -1300,7 +1331,7 @@ export async function updateCandidate(id: string, data: Partial<CreateCandidateD
     updateData.passport_normalized = normalizePassport(data.passport);
   }
   if (data.phone) {
-    updateData.phone = normalizePhoneE164(data.phone);
+    updateData.phone = normalizePhoneForStorage(data.phone);
   }
   if (data.position !== undefined) {
     updateData.position = normalizePosition(data.position) ?? data.position ?? null;

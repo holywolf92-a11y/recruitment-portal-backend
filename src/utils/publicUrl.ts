@@ -1,7 +1,8 @@
-export const CANONICAL_FRONTEND_URL = 'https://falishajobs.up.railway.app';
-export const CANONICAL_BACKEND_URL = 'https://glorious-flexibility-production.up.railway.app';
+export const CANONICAL_FRONTEND_URL = 'https://falishajobs.com';
+export const CANONICAL_BACKEND_URL = 'https://api.falishajobs.com';
 
 const LEGACY_FRONTEND_HOSTS = [
+  'falishajobs.up.railway.app',
   'falishamanpower.up.railway.app',
   'recruitment-portal-frontend-production.up.railway.app',
   'exquisite-surprise-production.up.railway.app',
@@ -9,6 +10,7 @@ const LEGACY_FRONTEND_HOSTS = [
 ];
 
 const LEGACY_BACKEND_HOSTS = [
+  'glorious-flexibility-production.up.railway.app',
   'recruitment-portal-backend-production-d1f7.up.railway.app',
   'recruitment-portal-backend-production-2475.up.railway.app',
   'recruitment-portal-backend.up.railway.app',

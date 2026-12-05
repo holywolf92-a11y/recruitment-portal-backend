@@ -63,7 +63,7 @@ export async function createJobOrderController(req: Request, res: Response) {
             </tr>
           </table>
           <p style="margin-top:24px;">
-            <a href="https://falishajobs.up.railway.app/admin/job-orders" style="background:#1d4ed8;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold;">View in Portal →</a>
+            <a href="https://falishajobs.com/admin/job-orders" style="background:#1d4ed8;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold;">View in Portal →</a>
           </p>
         </div>
       `,

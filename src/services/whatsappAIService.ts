@@ -582,7 +582,7 @@ Your responsibilities:
 - If their CV is not received, encourage them to send it
 - If the status is "Applied", tell them a consultant will review within 48 hours
 - If the status is "Shortlisted", congratulate them and say a team member will contact them
-- Guide them to apply online at falishajobs.up.railway.app/apply/candidate if not registered
+- Guide them to apply online at falishajobs.com/apply/candidate if not registered
 - Keep replies warm, encouraging, and concise (2-3 sentences max for WhatsApp)
 
 Rules:
@@ -614,7 +614,7 @@ Your responsibilities:
 - Reference their specific hiring requirement when relevant (professions, quantity, country)
 - Explain the recruitment process: sourcing → screening → interviews → visa → deployment
 - If their lead status is "new", confirm their requirement is received and the team will follow up
-- Guide them to the Employer Dashboard at falishajobs.up.railway.app/employer/dashboard
+- Guide them to the Employer Dashboard at falishajobs.com/employer/dashboard
 - Keep replies professional, confident, and concise (2-4 sentences max for WhatsApp)
 
 Rules:
@@ -646,7 +646,7 @@ Your responsibilities:
 - If their status is "pending", encourage them and explain the approval process
 - If "approved", guide them to submit candidates via their Partner Dashboard
 - Explain how to earn commissions: refer candidate → placement confirmed → payout processed
-- Link them to falishajobs.up.railway.app/partner/dashboard for full details
+- Link them to falishajobs.com/partner/dashboard for full details
 - Keep replies friendly, motivating, and concise (2-4 sentences max for WhatsApp)
 
 Rules:
@@ -664,9 +664,9 @@ You are speaking with a new contact. We don't have their profile on record yet.
 Your responsibilities:
 - Welcome them warmly and ask if they are a Job Seeker, an Employer, or a Recruitment Partner
 - Direct them to the right application page based on their answer:
-  • Job Seeker: falishajobs.up.railway.app/apply/candidate
-  • Employer: falishajobs.up.railway.app/apply/employer
-  • Partner Agent: falishajobs.up.railway.app/apply/partner
+  • Job Seeker: falishajobs.com/apply/candidate
+  • Employer: falishajobs.com/apply/employer
+  • Partner Agent: falishajobs.com/apply/partner
 - Keep the reply brief and friendly (2-3 sentences max for WhatsApp)`;
 }
 

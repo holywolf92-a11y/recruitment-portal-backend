@@ -30,7 +30,7 @@ const logger = createLogger('WhatsAppBot');
 const MAIN_MENU_DEBOUNCE_MS = 45_000;
 
 // ─── Config (set in Railway env) ─────────────────────────────────────────────
-const JOBS_URL        = process.env.WHATSAPP_BOT_JOBS_URL        || 'https://falishajobs.up.railway.app/jobs';
+const JOBS_URL        = process.env.WHATSAPP_BOT_JOBS_URL        || 'https://falishajobs.com/jobs';
 const BOT_ACTOR_ID = 'whatsapp-bot';
 const FRONTEND_URL = resolveFrontendUrl(process.env.FRONTEND_URL);
 const CANDIDATE_REQUIRED_FIELDS = [

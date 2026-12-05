@@ -20,7 +20,7 @@ import { createCandidate, normalizePhoneE164, updateCandidate } from './candidat
 import { whatsappSocialLinksQueue } from '../config/queue';
 import { DocumentLinkService } from './documentLinkService';
 import { getBotState, setBotState, patchBotData, resetBotState, BotState } from './whatsappBotStateService';
-import { sendText, sendButtons, sendList, WaButton, WaListSection } from './whatsappInteractiveService';
+import { sendText, sendButtons, sendList, sendCtaUrl, WaButton, WaListSection } from './whatsappInteractiveService';
 import { recordOutboundMessage } from './whatsappInboxService';
 import { resolveFrontendUrl } from '../utils/publicUrl';
 import { dispatchPortalAccessLink, ensurePortalAccount } from './portalAccessService';
@@ -360,31 +360,47 @@ async function sendPortalEntryLink(
   convId: string | null,
   audience: 'candidate' | 'employer' | 'partner',
 ): Promise<void> {
-  const labels: Record<typeof audience, { title: string; intro: string }> = {
+  // Sent as a tap-to-open button, so the chat shows the label, not the URL.
+  const labels: Record<typeof audience, { title: string; intro: string; button: string }> = {
     candidate: {
       title: 'Job Seeker Portal',
-      intro: 'Use this link to complete your Falisha candidate intake and get your profile link right away:',
+      intro: 'Submit your CV or details to complete your Falisha candidate intake and get your profile link right away.',
+      button: 'Submit CV or Details',
     },
     employer: {
       title: 'Employer Portal',
-      intro: 'Use this link to open your Falisha employer intake and receive dashboard access with login credentials:',
+      intro: 'Browse talent and hire manpower. Open your Falisha employer intake and receive dashboard access with login credentials.',
+      button: 'Hire Manpower',
     },
     partner: {
       title: 'Partner Portal',
-      intro: 'Use this link to register as a Falisha partner and receive your portal credentials:',
+      intro: 'Register as a Falisha partner and receive your portal credentials.',
+      button: 'Partner Portal',
     },
   };
 
   const details = labels[audience];
   const portalUrl = `${FRONTEND_URL}/apply/${audience}`;
+  const body = [details.intro, '', 'You can type *menu* anytime to return here.'].join('\n');
 
-  await tx(
-    phoneNumberId,
-    accessToken,
-    to,
-    convId,
-    [details.title, '', details.intro, portalUrl, '', 'You can type menu anytime to return here.'].join('\n'),
-  );
+  try {
+    await sendCtaUrl(phoneNumberId, accessToken, to, body, details.button, portalUrl, details.title);
+    if (convId) {
+      await recordOutboundMessage({
+        conversationId: convId,
+        direction: 'outbound',
+        fromNumberId: phoneNumberId,
+        toPhoneNumber: to,
+        body: `[link] ${details.title}\n\n${body}\n\n[${details.button}] ${portalUrl}`,
+        status: 'sent',
+        raw: { kind: 'bot_message' },
+      }).catch(() => { /* non-fatal */ });
+    }
+  } catch (err) {
+    // Fallback: plain text with the link if the button message is rejected.
+    logger.warn('Portal link button failed, sending plain text', { err: err instanceof Error ? err.message : String(err) });
+    await tx(phoneNumberId, accessToken, to, convId, [details.title, '', details.intro, portalUrl, '', 'You can type *menu* anytime to return here.'].join('\n'));
+  }
   // Social links: candidates get them after form submission, partners after 15 min delay, employers never.
   if (audience === 'partner') {
     try {

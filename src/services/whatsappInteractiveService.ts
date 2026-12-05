@@ -94,6 +94,38 @@ export async function sendImage(
 }
 
 /**
+ * Send an interactive call-to-action URL message: body text plus one button that opens a link.
+ * The chat shows only the button label (max 20 chars), not the URL.
+ */
+export async function sendCtaUrl(
+  phoneNumberId: string,
+  accessToken: string,
+  to: string,
+  bodyText: string,
+  buttonText: string,
+  url: string,
+  headerText?: string,
+  footerText?: string,
+): Promise<any> {
+  return postToMeta(phoneNumberId, accessToken, {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to,
+    type: 'interactive',
+    interactive: {
+      type: 'cta_url',
+      ...(headerText ? { header: { type: 'text', text: headerText.slice(0, 60) } } : {}),
+      body: { text: bodyText },
+      ...(footerText ? { footer: { text: footerText.slice(0, 60) } } : {}),
+      action: {
+        name: 'cta_url',
+        parameters: { display_text: buttonText.slice(0, 20), url },
+      },
+    },
+  });
+}
+
+/**
  * Send an interactive BUTTON message (max 3 buttons).
  * Use this for Yes/No, Confirm/Back, or ≤3 quick choices.
  */

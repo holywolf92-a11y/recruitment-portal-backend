@@ -21,6 +21,7 @@ import {
 import { whatsappMediaQueue } from '../config/queue';
 import { handleBotMessageFrom, BotIncoming } from '../services/whatsappBotService';
 import { getBotState } from '../services/whatsappBotStateService';
+import { notifyStaffOfInboundWhatsApp } from '../services/staffPushService';
 
 /** Extract interactive button/list selection from the raw webhook payload. */
 function extractInteractiveData(body: any): { id: string; title: string } {
@@ -359,6 +360,19 @@ router.post(
           return res.status(200).json({ status: 'duplicate' });
         }
         conversationForReply = recorded.conversation;
+        // Phone alert for staff (Falisha Jobs app). Not for the retired number or bridge
+        // forwards: staff cannot reply to those from the live number.
+        if (!isRetiredNumber && !messageData.bridgeMetadata) {
+          notifyStaffOfInboundWhatsApp({
+            conversationId: recorded.conversation.id,
+            senderName: recorded.conversation.display_name,
+            phoneNumber: recorded.conversation.phone_number,
+            preview,
+            replyMode: recorded.conversation.reply_mode,
+          }).catch((err) =>
+            logger.warn('Staff WhatsApp alert failed (non-fatal)', { err: err instanceof Error ? err.message : String(err) }),
+          );
+        }
       } catch (err) {
         logger.error('Failed to record inbound WhatsApp message (fail-open)', {
           err: err instanceof Error ? err.message : String(err),

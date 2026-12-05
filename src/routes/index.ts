@@ -36,6 +36,7 @@ import extensionRoutes from './extension';
 import facebookRoutes from './facebook';
 import adminHeapRoutes from './adminHeap';
 import talentRoutes from './talent';
+import staffPushRoutes from './staffPush';
 import { getWorkerStatus } from '../controllers/workerStatusController';
 
 const router = Router();
@@ -77,6 +78,7 @@ router.use('/extension', extensionRoutes);
 router.use('/facebook', facebookRoutes);
 router.use('/admin-heap', adminHeapRoutes);
 router.use('/talent', talentRoutes);
+router.use('/staff-push', staffPushRoutes);
 router.get('/worker-status', getWorkerStatus);
 
 export default router;

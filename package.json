@@ -62,6 +62,7 @@
     "nodemailer": "^8.0.0",
     "postgres": "^3.4.8",
     "puppeteer": "^24.36.0",
+    "web-push": "^3.6.7",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
@@ -71,6 +72,7 @@
     "@types/node": "^20.0.0",
     "@types/node-fetch": "^2.6.12",
     "@types/uuid": "^10.0.0",
+    "@types/web-push": "^3.6.4",
     "pg": "^8.16.3",
     "ts-node-dev": "^2.0.0",
     "typescript": "^5.0.0"

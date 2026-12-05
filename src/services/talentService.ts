@@ -19,7 +19,7 @@ const logger = createLogger('TalentService');
 export const FALISHA_CONTACT = {
   agency: 'Falisha Manpower',
   phone: '+92 330 3333335',
-  whatsapp: '+92 330 0491387',
+  whatsapp: '+92 330 3333335',
   email: 'info@falishamanpower.com',
   website: 'https://www.falishamanpower.com',
 } as const;

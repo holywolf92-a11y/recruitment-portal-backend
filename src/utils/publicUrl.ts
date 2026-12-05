@@ -44,6 +44,25 @@ export function resolveBackendBaseUrl(url?: string | null): string {
   return normalized;
 }
 
+function hostPattern(hosts: string[]): RegExp {
+  const escaped = hosts.map((h) => h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`(?:https?://)?(?:${escaped.join('|')})`, 'gi');
+}
+// Only Railway addresses are rewritten; falishamanpower.com is the real website and stays.
+const LEGACY_FRONTEND_LINK = hostPattern(LEGACY_FRONTEND_HOSTS.filter((h) => h.endsWith('.up.railway.app')));
+const LEGACY_BACKEND_LINK = hostPattern(LEGACY_BACKEND_HOSTS);
+
+/**
+ * Last-step guard for anything sent to the public (WhatsApp text, buttons, templates):
+ * old Railway portal/API addresses become falishajobs.com / api.falishajobs.com, so a
+ * link copied from old chat history (e.g. by the AI) never goes out with "railway" in it.
+ */
+export function rewriteLegacyPublicLinks(text: string): string {
+  return text
+    .replace(LEGACY_BACKEND_LINK, CANONICAL_BACKEND_URL)
+    .replace(LEGACY_FRONTEND_LINK, CANONICAL_FRONTEND_URL);
+}
+
 export function resolveBackendApiBaseUrl(url?: string | null): string {
   const baseUrl = resolveBackendBaseUrl(url);
   return baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;

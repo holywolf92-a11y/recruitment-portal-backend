@@ -9,6 +9,7 @@
  */
 
 import { createLogger } from '../utils/errorHandling';
+import { rewriteLegacyPublicLinks } from '../utils/publicUrl';
 
 const logger = createLogger('WhatsAppInteractive');
 const GRAPH_BASE = 'https://graph.facebook.com/v20.0';
@@ -40,7 +41,7 @@ async function postToMeta(phoneNumberId: string, accessToken: string, body: obje
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(body),
+    body: rewriteLegacyPublicLinks(JSON.stringify(body)),
   });
 
   if (!res.ok) {

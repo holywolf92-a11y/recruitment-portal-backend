@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { AppError, ErrorType, createLogger } from '../utils/errorHandling';
+import { rewriteLegacyPublicLinks } from '../utils/publicUrl';
 
 const logger = createLogger('WhatsAppService');
 
@@ -185,7 +186,7 @@ export async function sendMessage(phoneNumberId: string, accessToken: string, to
       messaging_product: 'whatsapp',
       to,
       type: 'text',
-      text: { body: text },
+      text: { body: rewriteLegacyPublicLinks(text) },
     }),
   });
 
@@ -214,7 +215,7 @@ export async function sendTemplateMessage(
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({
+    body: rewriteLegacyPublicLinks(JSON.stringify({
       messaging_product: 'whatsapp',
       to,
       type: 'template',
@@ -223,7 +224,7 @@ export async function sendTemplateMessage(
         language: { code: template.language },
         ...(template.components ? { components: template.components } : {}),
       },
-    }),
+    })),
   });
 
   if (!res.ok) {

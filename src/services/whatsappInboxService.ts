@@ -468,13 +468,20 @@ export async function updateMessageStatus(metaMessageId: string, status: string)
   return data as WhatsAppMessage | null;
 }
 
-export async function isWithin24HourWindow(conversationId: string) {
+/**
+ * Whether a free-form message may be sent: the customer wrote within the last 24h.
+ * The window is per business number, so pass the sending number's phone number id to
+ * count only messages sent to that number.
+ */
+export async function isWithin24HourWindow(conversationId: string, businessPhoneNumberId?: string) {
   const db = supabaseAdminClient();
-  const { data, error } = await db
+  let query = db
     .from('whatsapp_messages')
     .select('created_at')
     .eq('conversation_id', conversationId)
-    .eq('direction', 'inbound')
+    .eq('direction', 'inbound');
+  if (businessPhoneNumberId) query = query.eq('to_number', businessPhoneNumberId);
+  const { data, error } = await query
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -489,29 +496,6 @@ export async function isWithin24HourWindow(conversationId: string) {
   const lastInboundMs = new Date(data.created_at).getTime();
   const nowMs = Date.now();
   return nowMs - lastInboundMs <= 24 * 60 * 60 * 1000;
-}
-
-/**
- * The business number the customer last wrote to in this conversation, or null.
- * Free-form replies must go out from that number (the 24h window is per number).
- */
-export async function getLastInboundBusinessNumberId(conversationId: string): Promise<string | null> {
-  const db = supabaseAdminClient();
-  const { data, error } = await db
-    .from('whatsapp_messages')
-    .select('to_number')
-    .eq('conversation_id', conversationId)
-    .eq('direction', 'inbound')
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (error) {
-    logger.warn('Failed to read last inbound business number (using default)', error);
-    return null;
-  }
-  const id = typeof data?.to_number === 'string' ? data.to_number.trim() : '';
-  return /^\d+$/.test(id) ? id : null;
 }
 
 export async function ensureHumanModeForSending(conversationId: string, userId: string) {

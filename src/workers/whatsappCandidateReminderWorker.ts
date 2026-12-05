@@ -220,7 +220,8 @@ async function runReminderPass(): Promise<void> {
          continue;
        }
  
-       const withinWindow = await isWithin24HourWindow(conversation.id).catch((error) => {
+       // Reminders go out from the live number, so only messages sent to it open the window.
+       const withinWindow = await isWithin24HourWindow(conversation.id, phoneNumberId).catch((error) => {
         logger.warn('Failed to check 24h window for WhatsApp flow reminder', {
            conversationId: conversation.id,
           flow: conversation.bot_flow,

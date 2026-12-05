@@ -98,13 +98,88 @@ function getWamid(body: any): string | undefined {
 }
 
 /**
- * The business number the webhook event was sent to. The app serves more than one
- * number (the old 0312 and the coexistence 0330), and a free-form reply only works
- * from the number the customer wrote to, because the 24h window is per number.
+ * The business number the webhook event was sent to. The app still receives for the
+ * retired +92 312 5569101 as well as the live number (WHATSAPP_PHONE_NUMBER_ID,
+ * +92 330 0491387).
  */
 function getReceivingPhoneNumberId(body: any): string | undefined {
   const id = body?.entry?.[0]?.changes?.[0]?.value?.metadata?.phone_number_id;
   return typeof id === 'string' && id.trim() ? id.trim() : undefined;
+}
+
+// ── Retired number: no bot, no AI, only a "we moved" notice ──────────────────
+// Messages to any number other than WHATSAPP_PHONE_NUMBER_ID are still stored (and CVs
+// still processed), but the only thing ever sent back from that number is this notice,
+// at most once per person every 7 days.
+const MOVED_NOTICE_MARKER = 'This WhatsApp number is no longer in use.';
+const MOVED_NOTICE_TEXT = [
+  MOVED_NOTICE_MARKER,
+  'Please message Falisha Manpower on our new number: *+92 330 0491387*',
+  'https://wa.me/923300491387',
+  '',
+  'یہ واٹس ایپ نمبر اب استعمال میں نہیں ہے۔ براہِ کرم فلیشا مین پاور کے نئے نمبر +92 330 0491387 پر میسج کریں۔',
+].join('\n');
+const MOVED_NOTICE_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+// Claimed before the send so a burst of messages from one person gets a single notice.
+const movedNoticeClaims = new Map<string, number>();
+
+async function sendMovedNotice(params: {
+  retiredPhoneNumberId: string;
+  accessToken: string;
+  to: string;
+  conversationId: string | null;
+}): Promise<'sent' | 'already_sent'> {
+  const { retiredPhoneNumberId, accessToken, to, conversationId } = params;
+  const now = Date.now();
+  const claimedAt = movedNoticeClaims.get(to);
+  if (claimedAt && now - claimedAt < MOVED_NOTICE_INTERVAL_MS) return 'already_sent';
+  movedNoticeClaims.set(to, now);
+  if (movedNoticeClaims.size > 5000) {
+    for (const [phone, at] of movedNoticeClaims) {
+      if (now - at >= MOVED_NOTICE_INTERVAL_MS) movedNoticeClaims.delete(phone);
+    }
+  }
+
+  try {
+    // Survives restarts: a notice already stored for this chat in the last 7 days counts.
+    if (conversationId) {
+      const db = supabaseAdminClient();
+      const { data, error } = await db
+        .from('whatsapp_messages')
+        .select('id')
+        .eq('conversation_id', conversationId)
+        .neq('direction', 'inbound')
+        .eq('from_number', retiredPhoneNumberId)
+        .like('body', `${MOVED_NOTICE_MARKER}%`)
+        .gte('created_at', new Date(now - MOVED_NOTICE_INTERVAL_MS).toISOString())
+        .limit(1);
+      if (!error && data && data.length > 0) return 'already_sent';
+    }
+
+    const sendRes = await sendMessage(retiredPhoneNumberId, accessToken, to, MOVED_NOTICE_TEXT);
+    if (conversationId) {
+      try {
+        await recordOutboundMessage({
+          conversationId,
+          direction: 'outbound',
+          fromNumberId: retiredPhoneNumberId,
+          toPhoneNumber: to,
+          body: MOVED_NOTICE_TEXT,
+          metaMessageId: sendRes?.messages?.[0]?.id ?? undefined,
+          status: 'sent',
+          raw: sendRes,
+        });
+      } catch (err) {
+        logger.error('Failed to store moved-number notice (fail-open)', {
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    return 'sent';
+  } catch (err) {
+    movedNoticeClaims.delete(to); // let the next message try again
+    throw err;
+  }
 }
 
 function extractStatusUpdate(body: any): { id: string; status: string; timestamp?: string; errorCode?: number; errorMessage?: string } | null {
@@ -169,8 +244,12 @@ router.post(
       return res.status(500).json({ error: 'WhatsApp credentials not configured' });
     }
 
-    // Reply from the number that received the message; fall back to the default number.
-    const phoneNumberId = getReceivingPhoneNumberId(req.body) || defaultPhoneNumberId;
+    // The number that received the message; fall back to the live number.
+    const receivingPhoneNumberId = getReceivingPhoneNumberId(req.body);
+    const phoneNumberId = receivingPhoneNumberId || defaultPhoneNumberId;
+    // Sent to the retired 0312 (or any number that is not the live one): store it, but
+    // reply with nothing except the "we moved" notice.
+    const isRetiredNumber = !!receivingPhoneNumberId && receivingPhoneNumberId !== defaultPhoneNumberId;
 
     // Status updates (delivery/read) do not include `messages[]`
     const statusUpdate = extractStatusUpdate(req.body);
@@ -291,6 +370,25 @@ router.post(
       logger.warn('WhatsApp webhook message missing effective sender number (skip storing conversation)', { wamid: messageData.wamid });
     }
 
+    const notifyMovedNumber = async () => {
+      // Only the person who actually wrote to the retired number has an open window there.
+      if (!messageData.from || messageData.bridgeMetadata) return;
+      try {
+        const result = await sendMovedNotice({
+          retiredPhoneNumberId: phoneNumberId,
+          accessToken,
+          to: messageData.from,
+          conversationId: conversationForReply?.id ?? null,
+        });
+        logger.info('Message to retired WhatsApp number', { to: messageData.from, notice: result });
+      } catch (err) {
+        logger.warn('Failed to send moved-number notice (non-fatal)', {
+          err: err instanceof Error ? err.message : String(err),
+          to: messageData.from,
+        });
+      }
+    };
+
     const unsupportedFileExtension = getUnsupportedWhatsAppFileExtension(messageData.fileName);
     if (messageData.mediaId && effectiveFrom && unsupportedFileExtension) {
       const unsupportedReply = unsupportedFileExtension === '.lnk'
@@ -306,15 +404,19 @@ router.post(
         }
       }
 
-      try {
-        await sendMessage(phoneNumberId, accessToken, effectiveFrom, unsupportedReply);
-      } catch (err) {
-        logger.warn('Failed to send unsupported-file WhatsApp reply', {
-          err: err instanceof Error ? err.message : String(err),
-          to: effectiveFrom,
-          fileName: messageData.fileName,
-          extension: unsupportedFileExtension,
-        });
+      if (isRetiredNumber) {
+        await notifyMovedNumber();
+      } else {
+        try {
+          await sendMessage(phoneNumberId, accessToken, effectiveFrom, unsupportedReply);
+        } catch (err) {
+          logger.warn('Failed to send unsupported-file WhatsApp reply', {
+            err: err instanceof Error ? err.message : String(err),
+            to: effectiveFrom,
+            fileName: messageData.fileName,
+            extension: unsupportedFileExtension,
+          });
+        }
       }
 
       logger.info('Skipped unsupported WhatsApp upload before queueing', {
@@ -363,6 +465,18 @@ router.post(
           mediaId: messageData.mediaId,
         });
       }
+    }
+
+    // ── Retired number early exit — stored and CVs queued above; only the moved notice goes out ──
+    if (isRetiredNumber) {
+      await notifyMovedNumber();
+      if (!messageData.mediaId && inboxMessage?.id) {
+        try {
+          const db = supabaseAdminClient();
+          await db.from('inbox_messages').update({ status: 'processed' }).eq('id', inboxMessage.id);
+        } catch { /* non-fatal */ }
+      }
+      return res.status(200).json({ status: 'retired_number' });
     }
 
     // ── Internal number early exit — no AI, no bot, just process + optional confirm ──

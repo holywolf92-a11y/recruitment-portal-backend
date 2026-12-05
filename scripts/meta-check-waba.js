@@ -6,7 +6,7 @@
 
   Usage:
     cd recruitment-portal-backend
-    railway run node scripts/meta-check-waba.js 2327099184462303
+    railway run node scripts/meta-check-waba.js 2542546676157168
 
   Env:
     WHATSAPP_ACCESS_TOKEN

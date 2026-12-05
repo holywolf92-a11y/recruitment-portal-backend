@@ -143,7 +143,7 @@ const FALISHA_KNOWLEDGE_BASE: KnowledgeBase = {
         'Job seeker application link: https://falishajobs.com/apply/candidate',
         'Employer application link: https://falishajobs.com/apply/employer',
         'Partner application link: https://falishajobs.com/apply/partner',
-        'Jobs listing page: https://falishajobs.com/jobs',
+        'Jobs listing page: https://falishamanpower.com/jobs',
       ],
       sourceIds: ['public_urls', 'public_portal', 'whatsapp_bot_jobs'],
     },
@@ -154,7 +154,7 @@ const FALISHA_KNOWLEDGE_BASE: KnowledgeBase = {
       intents: ['job_listings'],
       tags: ['job', 'jobs', 'vacancy', 'vacancies', 'ad', 'advert', 'work permit', 'dubai', 'turkey'],
       facts: [
-        'Current job openings are published on https://falishajobs.com/jobs.',
+        'Current job openings are published on https://falishamanpower.com/jobs.',
         'Job seekers should apply through https://falishajobs.com/apply/candidate.',
         'If a user asks about a generic ad or work-permit opportunity without a specific job code, guide them to the jobs page and candidate application link.',
       ],

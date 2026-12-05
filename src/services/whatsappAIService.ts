@@ -1,14 +1,14 @@
 import { createLogger } from '../utils/errorHandling';
 import { supabaseAdminClient } from '../config/database';
 import { normalizePhoneE164 } from './candidateService';
-import { resolveFrontendUrl } from '../utils/publicUrl';
+import { PUBLIC_JOBS_URL, resolveFrontendUrl } from '../utils/publicUrl';
 import { classifyWhatsAppIntent, getEscalationMatrixEntry, getIntentMatrixEntry, resolveIntentAction, type WhatsAppIntentId } from './whatsappIntentService';
 import { assessFalishaKnowledgeSupport, buildFalishaKnowledgeContext, type KnowledgeSupportLevel } from './falishaKnowledgeBaseService';
 import { SOCIAL_LINKS } from '../config/socialLinks';
 
 const logger = createLogger('WhatsAppAIService');
 const FRONTEND_URL = resolveFrontendUrl(process.env.FRONTEND_URL || process.env.PUBLIC_FRONTEND_URL || undefined);
-const JOBS_URL = process.env.WHATSAPP_BOT_JOBS_URL || `${FRONTEND_URL}/jobs`;
+const JOBS_URL = process.env.WHATSAPP_BOT_JOBS_URL || PUBLIC_JOBS_URL;
 const SUPPORT_EMAIL = 'cv@falishamanpower.com';
 const SUPPORT_PHONE = '+923303333335';
 

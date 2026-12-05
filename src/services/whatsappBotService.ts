@@ -22,7 +22,7 @@ import { DocumentLinkService } from './documentLinkService';
 import { getBotState, setBotState, patchBotData, resetBotState, BotState } from './whatsappBotStateService';
 import { sendText, sendButtons, sendList, sendCtaUrl, WaButton, WaListSection } from './whatsappInteractiveService';
 import { recordOutboundMessage } from './whatsappInboxService';
-import { resolveFrontendUrl } from '../utils/publicUrl';
+import { PUBLIC_JOBS_URL, resolveFrontendUrl } from '../utils/publicUrl';
 import { dispatchPortalAccessLink, ensurePortalAccount } from './portalAccessService';
 import { SOCIAL_LINKS } from '../config/socialLinks';
 
@@ -30,7 +30,7 @@ const logger = createLogger('WhatsAppBot');
 const MAIN_MENU_DEBOUNCE_MS = 45_000;
 
 // ─── Config (set in Railway env) ─────────────────────────────────────────────
-const JOBS_URL        = process.env.WHATSAPP_BOT_JOBS_URL        || 'https://falishajobs.com/jobs';
+const JOBS_URL        = process.env.WHATSAPP_BOT_JOBS_URL        || PUBLIC_JOBS_URL;
 const BOT_ACTOR_ID = 'whatsapp-bot';
 const FRONTEND_URL = resolveFrontendUrl(process.env.FRONTEND_URL);
 const CANDIDATE_REQUIRED_FIELDS = [

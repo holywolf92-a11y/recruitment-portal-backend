@@ -1,4 +1,7 @@
 import { Router, Response } from 'express';
+import fs from 'fs';
+import os from 'os';
+import multer from 'multer';
 import { asyncHandler } from '../utils/errorHandling';
 import { authenticate, AuthRequest } from '../middleware/auth';
 import { requireRole } from '../middleware/rbac';
@@ -21,6 +24,20 @@ import {
   setConversationFavorite,
 } from '../services/whatsappInboxService';
 import { sendMessage, sendTemplateMessage } from '../services/whatsappService';
+import {
+  MAX_UPLOAD_BYTES,
+  classifyOutgoingMedia,
+  convertToVoiceNote,
+  convertToWhatsAppVideo,
+  type MediaPlan,
+  safeFileName,
+  sendMediaMessage,
+  storeOutboundMediaCopy,
+  uploadMediaToWhatsApp,
+} from '../services/whatsappMediaService';
+
+// Uploads go to a temp file on disk (never held in memory) and are deleted after sending.
+const mediaUpload = multer({ dest: os.tmpdir(), limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 10 } });
 
 const router = Router();
 
@@ -211,6 +228,94 @@ router.post(
     });
 
     res.status(201).json({ ok: true, message: stored.message });
+  })
+);
+
+// Photo, video, voice note or document from the inbox. Form fields: file, caption?,
+// kind=voice (a voice note recorded in the inbox).
+router.post(
+  '/conversations/:id/send-media',
+  (req, res, next) => {
+    mediaUpload.single('file')(req, res, (err: any) => {
+      if (err?.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'File is too large: WhatsApp allows up to 100 MB.' });
+      if (err) return next(err);
+      next();
+    });
+  },
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    const file = (req as any).file as Express.Multer.File | undefined;
+    const tempFiles = file ? [file.path] : [];
+    try {
+      const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+      const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+      if (!accessToken || !phoneNumberId) {
+        return res.status(500).json({ error: 'WhatsApp credentials not configured' });
+      }
+      if (!file) return res.status(400).json({ error: 'file is required' });
+
+      const caption = typeof req.body?.caption === 'string' ? req.body.caption.trim().slice(0, 1024) : '';
+      const isVoice = req.body?.kind === 'voice';
+
+      const conversation = await getConversation(req.params.id);
+      await ensureHumanModeForSending(conversation.id, req.user!.id);
+      const withinWindow = await isWithin24HourWindow(conversation.id, phoneNumberId);
+      if (!withinWindow) {
+        return res.status(400).json({ error: '24h_window_expired', require_template: true });
+      }
+
+      let filePath = file.path;
+      let fileName = safeFileName(file.originalname, 'file');
+      const plan: MediaPlan = isVoice
+        ? { type: 'audio', mime: 'audio/ogg', convert: 'voice' }
+        : classifyOutgoingMedia({ mime: file.mimetype, size: file.size, fileName });
+      if (plan.convert === 'voice') {
+        filePath = await convertToVoiceNote(file.path);
+        tempFiles.push(filePath);
+        fileName = isVoice ? `voice-note-${Date.now()}.ogg` : fileName.replace(/.[^.]*$/, '') + '.ogg';
+      } else if (plan.convert === 'video') {
+        filePath = await convertToWhatsAppVideo(file.path);
+        tempFiles.push(filePath);
+        fileName = fileName.replace(/.[^.]*$/, '') + '.mp4';
+      }
+
+      const mediaId = await uploadMediaToWhatsApp({ phoneNumberId, accessToken, filePath, mime: plan.mime, fileName });
+      const sendRes = await sendMediaMessage({
+        phoneNumberId,
+        accessToken,
+        to: conversation.phone_number,
+        type: plan.type,
+        mediaId,
+        caption: caption || undefined,
+        fileName,
+      });
+      const copy = await storeOutboundMediaCopy({ conversationId: conversation.id, filePath, mime: plan.mime, fileName });
+
+      const stored = await recordOutboundMessage({
+        conversationId: conversation.id,
+        direction: 'outbound',
+        fromNumberId: phoneNumberId,
+        toPhoneNumber: conversation.phone_number,
+        body: caption || `[${plan.type}]`,
+        metaMessageId: sendRes?.messages?.[0]?.id ?? undefined,
+        status: 'sent',
+        raw: {
+          kind: 'staff_media',
+          voice: isVoice || undefined,
+          storage_bucket: copy?.bucket ?? null,
+          storage_path: copy?.path ?? null,
+          response: sendRes,
+        },
+        sentByUserId: req.user!.id,
+        messageType: plan.type,
+        mediaId,
+        mimeType: plan.mime,
+        fileName,
+      });
+
+      res.status(201).json({ ok: true, message: stored.message, sentAs: plan.type });
+    } finally {
+      for (const p of tempFiles) fs.promises.unlink(p).catch(() => {});
+    }
   })
 );
 

@@ -515,6 +515,11 @@ export async function recordOutboundMessage(params: {
   sentAt?: Date;
   /** False for messages that aren't a reply (e.g. scheduled reminders): unread is left as is. */
   countsAsReply?: boolean;
+  /** Media sent by staff: image / video / audio / document plus the WhatsApp media id. */
+  messageType?: string;
+  mediaId?: string;
+  mimeType?: string;
+  fileName?: string;
 }) {
   const sentAtIso = (params.sentAt ?? new Date()).toISOString();
   const db = supabaseAdminClient();
@@ -524,7 +529,10 @@ export async function recordOutboundMessage(params: {
     .insert({
       conversation_id: params.conversationId,
       direction: params.direction,
-      message_type: 'text',
+      message_type: params.messageType ?? 'text',
+      media_id: params.mediaId ?? null,
+      mime_type: params.mimeType ?? null,
+      file_name: params.fileName ?? null,
       from_number: params.fromNumberId ?? null,
       to_number: params.toPhoneNumber,
       body: params.body,
@@ -681,9 +689,18 @@ export async function getMessageMediaUrl(messageId: string): Promise<{ url: stri
   const db = supabaseAdminClient();
   const { data: msg } = await db
     .from('whatsapp_messages')
-    .select('media_id,file_name')
+    .select('media_id,file_name,storage_bucket:raw->>storage_bucket,storage_path:raw->>storage_path')
     .eq('id', messageId)
     .single();
+
+  // Media sent by staff from the inbox keeps its own copy (see whatsappMediaService).
+  const own = msg as { storage_bucket?: string | null; storage_path?: string | null } | null;
+  if (own?.storage_path) {
+    const { data: signed } = await db.storage
+      .from(own.storage_bucket || 'documents')
+      .createSignedUrl(own.storage_path, 3600);
+    return { url: signed?.signedUrl ?? null, fileName: msg?.file_name ?? null };
+  }
 
   if (!msg?.media_id) return { url: null, fileName: msg?.file_name ?? null };
 

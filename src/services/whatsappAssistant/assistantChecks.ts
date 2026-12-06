@@ -163,7 +163,7 @@ export const SELF_AI_RE = /\b(AI|A\.I\.)\b|\b(chat ?bot|robot|virtual assistant|
 /** The customer asks whether they are talking to a person or a machine. */
 export const ASKED_BOT_RE = /\b(bot|robot|AI|computer|machine|automatic|auto ?reply|real person|human|insaan|insan|asli|zinda|banda ho|banda hai|aadmi)\b|روبوٹ|انسان|کمپیوٹر/i;
 /** The reply says staff will step in, talk, call or reply. */
-export const TEAM_WILL_TALK_RE = /\b(team|staff|officer|colleague)\b[^.\n]{0,40}\b(step in|will (call|contact|reply|respond|talk|get back)|baat kar(e|en|ein)?ge|rabta kar(e|en|ein)?ge|call kar(e|en|ein)?ge|jawab de(n|in)?ge|madad kar sakti hai|madad ke liye (available|dastiyab))/i;
+export const TEAM_WILL_TALK_RE = /\b(team|staff|officer|colleague|office|consultant)\b[^.\n]{0,40}\b(step in|will (call|contact|reply|respond|talk|get back|confirm|let you know|update you|inform you)|baat kar(e|en|ein)? ?(ga|gi|ge)\b|rabta kar(e|en|ein)? ?(ga|gi|ge)\b|call kar(e|en|ein)? ?(ga|gi|ge)\b|confirm kar(e|en|ein)? ?(ga|gi|ge)\b|bata(ye|e|y)?(n|in)? ?(ga|gi|ge)\b|jawab de(n|in)? ?(ga|gi|ge)\b|madad kar sakti hai|madad ke liye (available|dastiyab))/i;
 
 // ── All checks for one draft ─────────────────────────────────────────────────
 
@@ -216,7 +216,7 @@ export function checkDraft(input: CheckInput): CheckResult {
   const money = moneyMentions(reply, input.allowedMoneyText);
   if (money.length) {
     fired.push('money');
-    regenerate.push(`The reply states an amount (${money.join(', ')}). Never state fees, costs or amounts; say the team will confirm and hand over.`);
+    regenerate.push(`The reply states an amount (${money.join(', ')}). Never state fees, costs or amounts; say they depend on the job category, that you have passed the question on to the office, and hand over.`);
   }
 
   const internal = internalWords(reply, input.factLabels);
@@ -234,7 +234,7 @@ export function checkDraft(input: CheckInput): CheckResult {
   }
   if (TEAM_WILL_TALK_RE.test(reply)) {
     fired.push('team_will_talk');
-    regenerate.push('Do not say that a team member will step in, talk to, call or reply to them. If you handed over, only say you have passed it on to the office.');
+    regenerate.push('Do not say that a team member or the office will step in, confirm, tell, talk to, call or reply to them. If you handed over, only say you have passed it on to the office.');
   }
 
   const links = stripDisallowedLinksAndNumbers(reply, input.factsText);

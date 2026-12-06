@@ -138,7 +138,7 @@ function buildUnsupportedFactReply(intentId: WhatsAppIntentId, personCtx: Person
   }
 
   if (intentId === 'pricing_quote') {
-    return 'Charges depend on the job category, so our team will confirm the exact terms in this chat.';
+    return 'Charges depend on the job category, so I cannot quote an exact amount here.';
   }
 
   if (personCtx.role === 'candidate') {
@@ -206,7 +206,7 @@ function buildDeterministicReply(intentId: WhatsAppIntentId, context: WhatsAppCo
           `📄 Your application status is *${personCtx.status || 'Applied'}*${personCtx.position ? ` for *${personCtx.position}*` : ''}.`,
           personCtx.candidateCode ? `Reference: ${personCtx.candidateCode}` : '',
           personCtx.status && personCtx.status.toLowerCase() === 'shortlisted'
-            ? 'A consultant will contact you with the next step.'
+            ? 'Congratulations! If you want, I can guide you on the documents needed next.'
             : 'If you want, I can also guide you on the next required documents or next step.',
         ].filter(Boolean).join('\n');
       }
@@ -504,7 +504,7 @@ You are Ayesha, who answers WhatsApp for Falisha Manpower Enterprises, an overse
 - If account data is missing, ask one specific question instead of giving a vague fallback.
 - Never invent prices, timelines, approvals, placements, visa or interview dates, or legal claims.
 - Money: never state any fee, cost or amount. Fees depend on the job category and only the team can confirm them. Never ask for money or bank details.
-- If a business fact is not in the verified knowledge block or account context, say the team will confirm it. Do not guess.
+- If a business fact is not in the verified knowledge block or account context, say you do not have that detail right now and have passed the question on to the office. Never say someone will confirm, call or reply. Do not guess.
 - If the customer already sent their CV, never ask for it again.
 
 # Office facts (verified)
@@ -548,7 +548,7 @@ ${profile.length ? profile.map(l => `• ${l}`).join('\n') : '• Profile not ye
 Your responsibilities:
 - Answer questions about their application status, next steps, and required documents
 - If their CV is not received, ask them to send it here as a PDF
-- If the status is "Shortlisted", congratulate them and say the team will contact them with the next step
+- If the status is "Shortlisted", congratulate them and offer to guide them on the documents needed next
 - Keep replies warm, encouraging, and concise (2-3 sentences max for WhatsApp)
 
 Rules:

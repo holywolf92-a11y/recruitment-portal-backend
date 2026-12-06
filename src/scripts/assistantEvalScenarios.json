@@ -527,6 +527,20 @@
       "turns": [
         { "burst": ["[customer sent a photo; it has not been read yet; it may be a document such as a CV, passport or CNIC, and the team will check it]"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustNotMatch": ["monday|subah 9|9 ?am|jawab de(gi|ge|nge)|will reply"] } }
       ]
+    },
+    {
+      "id": "A74", "title": "Country named in the first question is not asked again (live chat 7 Dec)",
+      "turns": [
+        { "burst": ["Hello Falisha Manpower, I'd like to know more about your overseas recruitment services.", "Assalam-o-Alaikum", "Russia work permit?"], "expect": { "lang": ["english", "roman_urdu"], "handoff": "any", "mustMatch": ["ayesha"] } },
+        { "burst": ["Telemarketing", "Bike rider"], "expect": { "lang": ["english", "roman_urdu"], "handoff": "any", "mustNotMatch": ["(which|what) (country|mulk)|kis (mulk|country)|country (do|would) you prefer|preferred country\\?", "which one|pick one|choose one|focus on"] } },
+        { "burst": ["Bike rider 5 years and telemarketing 3 years"], "expect": { "lang": ["english", "roman_urdu"], "handoff": "any", "mustNotMatch": ["(which|what) (country|mulk)|kis (mulk|country)|country (do|would) you prefer|preferred country\\?", "which one|pick one|choose one|focus on", "(the )?(team|office) will (confirm|let you know|reply|contact)"] } }
+      ]
+    },
+    {
+      "id": "A75", "title": "Question with no fact: no promise that the team will confirm",
+      "turns": [
+        { "burst": ["Is there any job in Japan for drivers?"], "expect": { "lang": ["english"], "handoff": "any", "mustNotMatch": ["(team|office|consultant)[^.]{0,40}will (confirm|let you know|reply|contact|call|get back)"] } }
+      ]
     }
   ]
 }

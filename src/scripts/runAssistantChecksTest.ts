@@ -398,12 +398,30 @@ test('live hand-off notices never say someone will reply', () => {
       for (const lang of ['roman_urdu', 'english', 'urdu'] as const) {
         const text = handoffNoticeText(reason, lang, { open: false, next: 'monday' });
         assert.doesNotMatch(text, /will reply|reply to you|jawab de(n|in)?ge|jawab degi|جواب دیں گے|جواب دے گی/i, `${reason}/${lang}`);
+        assert.ok(!TEAM_WILL_TALK_RE.test(text), `${reason}/${lang} trips the team-will-talk check`);
       }
     }
   } finally {
     if (before === undefined) delete process.env.WHATSAPP_ASSISTANT_MODE;
     else process.env.WHATSAPP_ASSISTANT_MODE = before;
   }
+});
+
+test('no promise that the team or office will confirm or tell them', () => {
+  for (const said of [
+    'The team will confirm this for you.',
+    'Our office will let you know soon.',
+    'Team aapko batayegi.',
+    'Office aapko bata dega... hamari team confirm karegi.',
+    'Hamari team aapse rabta karegi.',
+    'A consultant will contact you with the next step.',
+  ]) assert.ok(TEAM_WILL_TALK_RE.test(said), said);
+  for (const fine of [
+    'Abhi office band hai; office Monday subah 9 baje khulega.',
+    'Fees depend on the job category, so only the office can confirm the exact amount.',
+    'Main aapko bata rahi hoon: office Rawalpindi mein hai.',
+    "I don't have that detail right now; I've noted your question for the office.",
+  ]) assert.ok(!TEAM_WILL_TALK_RE.test(fine), fine);
 });
 
 // ── Report ───────────────────────────────────────────────────────────────────

@@ -165,7 +165,7 @@ export function alreadySentIn(messages: StoredMessage[]): string[] {
 function officeNowLine(office: OfficeStatus): string {
   if (office.open) return 'open now (closes at 6pm Pakistan time)';
   const when = office.next === 'today' ? 'today at 9am' : office.next === 'tomorrow' ? 'tomorrow at 9am' : 'on Monday at 9am';
-  return `closed now; the team replies when it opens ${when} (Pakistan time)`;
+  return `closed now; it opens ${when} (Pakistan time)`;
 }
 
 function cardText(card: ContactCard): string {

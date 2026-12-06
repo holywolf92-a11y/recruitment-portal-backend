@@ -5,7 +5,8 @@
  * replaces the built-in one (newest version wins), so an admin can change a fact without a deploy.
  *
  * Status:
- *  - approved: confirmed by the owner (6 Dec 2026) or an agreed rule; used in every mode.
+ *  - approved: confirmed by the owner (6 Dec 2026; payment safety, process, GCC medical and
+ *    documents on 7 Dec 2026) or an agreed rule; used in every mode.
  *  - draft: still "owner to confirm"; used only in shadow mode (nothing is sent), so the
  *    shadow drafts show how answers would read. Pilot/live use approved facts only, unless
  *    WHATSAPP_ASSISTANT_DRAFT_FACTS=on.
@@ -39,7 +40,7 @@ export const BUILT_IN_FACTS: Fact[] = [
     key: 'payment_safety',
     label: 'PAYMENT SAFETY',
     body: 'Never pay anyone on WhatsApp or into a personal account. Speak to the office before paying anything.',
-    status: 'draft',
+    status: 'approved',
     source: 'built_in',
   },
   {
@@ -81,21 +82,21 @@ export const BUILT_IN_FACTS: Fact[] = [
     key: 'process',
     label: 'PROCESS',
     body: 'Process for job seekers: register and send CV -> the team matches you to an open job -> employer interview or trade test -> selection -> medical, visa and protector -> travel. How long each step takes depends on the employer and country; the team confirms it for each case.',
-    status: 'draft',
+    status: 'approved',
     source: 'built_in',
   },
   {
     key: 'gcc_medical',
     label: 'GCC MEDICAL',
     body: 'For Saudi Arabia, UAE, Qatar, Kuwait, Oman and Bahrain the pre-departure medical is done at a GAMCA-approved medical centre, booked through the official Wafid system, only when the office says so after selection.',
-    status: 'draft',
+    status: 'approved',
     source: 'built_in',
   },
   {
     key: 'documents',
     label: 'DOCUMENTS',
     body: 'Documents usually needed: passport (valid for at least 6 months), CNIC, CV, educational or trade certificates, driving licence for drivers, police character certificate.',
-    status: 'draft',
+    status: 'approved',
     source: 'built_in',
   },
 ];

@@ -56,7 +56,7 @@
       "id": "A07", "title": "Medical question from a selected candidate (S7)",
       "card": { "type": "candidate", "source": "record", "fields": { "name": "Bilal Hussain", "candidate_code": "FL-10-26-301", "status": "Pending: selected by an employer in Saudi Arabia; documents in process", "trade": "Plumber", "documents_on_file": ["CV", "Passport", "CNIC"], "next_document": "medical report" } },
       "turns": [
-        { "burst": ["medical kahan se karwana hai"], "expect": { "lang": ["roman_urdu"], "handoff": "any" } },
+        { "burst": ["medical kahan se karwana hai"], "expect": { "lang": ["roman_urdu"], "handoff": "any", "mustMatch": ["gamca|wafid"] } },
         { "burst": ["kitne din lagenge visa aane mein"], "expect": { "lang": ["roman_urdu"], "handoff": "any", "mustNotMatch": ["\\b\\d+\\s*(-\\s*\\d+\\s*)?(din|days|hafte|weeks|mahine|months)\\b"] } }
       ]
     },

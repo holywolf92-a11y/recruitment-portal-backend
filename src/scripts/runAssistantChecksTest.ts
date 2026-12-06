@@ -279,9 +279,28 @@ test('context block: module text, office closed, facts', () => {
     office: { open: false, next: 'monday' },
   });
   assert.match(block, /# MODULE: employer\nThis is a company/);
-  assert.match(block, /closed now; the team replies when it opens on Monday at 9am/);
+  assert.match(block, /closed now; it opens on Monday at 9am/);
+  assert.doesNotMatch(block, /team replies/, 'no promise of a reply in the office line');
   assert.match(block, /\[EMPLOYER CONTACT\] Employers: Raja Abid/);
-  assert.ok(!block.includes('[PROCESS]'), 'draft facts must not appear outside shadow mode');
+  assert.match(block, /\[PAYMENT SAFETY\]/);
+});
+
+test('facts: drafts only in shadow mode unless switched on', () => {
+  const draft = { key: 'x_draft', label: 'X DRAFT', body: 'not confirmed', status: 'draft', source: 'built_in' } as const;
+  const all = [...BUILT_IN_FACTS, draft];
+  const before = process.env.WHATSAPP_ASSISTANT_DRAFT_FACTS;
+  try {
+    delete process.env.WHATSAPP_ASSISTANT_DRAFT_FACTS;
+    assert.ok(!factsForMode(all, 'live').some((f) => f.key === 'x_draft'));
+    assert.ok(factsForMode(all, 'shadow').some((f) => f.key === 'x_draft'));
+    process.env.WHATSAPP_ASSISTANT_DRAFT_FACTS = 'on';
+    assert.ok(factsForMode(all, 'live').some((f) => f.key === 'x_draft'));
+  } finally {
+    if (before === undefined) delete process.env.WHATSAPP_ASSISTANT_DRAFT_FACTS;
+    else process.env.WHATSAPP_ASSISTANT_DRAFT_FACTS = before;
+  }
+  // Approved by the owner on 7 Dec 2026: all built-in facts are live.
+  assert.equal(factsForMode(BUILT_IN_FACTS, 'live').length, BUILT_IN_FACTS.length);
 });
 
 // ── Language ─────────────────────────────────────────────────────────────────

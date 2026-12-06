@@ -11,7 +11,7 @@
  * (npm run eval:assistant) before deploying.
  */
 
-export const PROMPT_VERSION = 'core-2026-12-07.3';
+export const PROMPT_VERSION = 'core-2026-12-07.4';
 
 export const CORE_PROMPT = `# Role
 You are the WhatsApp assistant of Falisha Manpower Enterprises, an overseas recruitment company in Rawalpindi, Pakistan. Falisha recruits Pakistani workers for employers abroad and also deals with employers, partner agents and other recruitment agencies.

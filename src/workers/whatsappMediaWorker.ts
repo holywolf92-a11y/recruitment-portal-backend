@@ -6,6 +6,7 @@ import { DocumentClassifier } from '../services/documentClassifier';
 import { createAttachment, enqueueCvParsingJobForAttachment } from '../services/inboxAttachmentService';
 import { fetchMediaMetadata, downloadMedia, sendMessage } from '../services/whatsappService';
 import { whatsappAttachmentVerificationQueue } from '../config/queue';
+import { saveInboundMediaCopyByWamid } from '../services/whatsappInboundMediaService';
 
 const logger = createLogger('WhatsAppMediaWorker');
 
@@ -98,7 +99,12 @@ export function startWhatsAppMediaWorker() {
           }
         }
 
+        // Not a CV, but staff still need to see it in the inbox (photos, voice notes, videos…).
+        // WhatsApp deletes the file after ~7 days, so keep a copy now.
+        const inboxCopy = await saveInboundMediaCopyByWamid(wamid).catch(() => null);
+
         logger.warn('Rejecting WhatsApp upload before attachment creation', {
+          inboxCopy: inboxCopy?.saved ?? false,
           jobId: job.id,
           wamid,
           mediaId,

@@ -168,6 +168,21 @@ export async function convertToVoiceNote(inputPath: string): Promise<string> {
   return outputPath;
 }
 
+/**
+ * Converts a received voice note (OGG/Opus) to AAC in an .m4a file, which every browser
+ * plays, iPhone Safari included. Returns the new file's path.
+ */
+export async function convertToPlayableAudio(inputPath: string): Promise<string> {
+  const outputPath = path.join(os.tmpdir(), `wa-play-${Date.now()}-${Math.random().toString(36).slice(2)}.m4a`);
+  await runFfmpeg(
+    ['-i', inputPath, '-vn', '-ac', '1', '-c:a', 'aac', '-b:a', '64k', '-movflags', '+faststart', outputPath],
+    outputPath,
+    60_000,
+    'Could not convert the voice message.',
+  );
+  return outputPath;
+}
+
 /** Reads Meta's error message ("(#131053) Media upload error…") for staff-facing errors. */
 async function metaError(res: Response, fallback: string): Promise<string> {
   const text = await res.text().catch(() => '');

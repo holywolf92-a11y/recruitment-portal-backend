@@ -1,5 +1,6 @@
 import { supabaseAdminClient } from '../config/database';
 import { AppError, ErrorType, NotFoundError, createLogger } from '../utils/errorHandling';
+import { saveInboundMediaCopy, type InboundMediaMessage } from './whatsappInboundMediaService';
 
 const logger = createLogger('WhatsAppInboxService');
 
@@ -700,37 +701,46 @@ export async function ensureHumanModeForSending(conversationId: string, userId: 
   return takeOverConversation(conversationId, userId);
 }
 
-export async function getMessageMediaUrl(messageId: string): Promise<{ url: string | null; fileName: string | null }> {
+export async function getMessageMediaUrl(
+  messageId: string
+): Promise<{ url: string | null; fileName: string | null; expired?: boolean }> {
   const db = supabaseAdminClient();
-  const { data: msg } = await db
+  const { data } = await db
     .from('whatsapp_messages')
-    .select('media_id,file_name,storage_bucket:raw->>storage_bucket,storage_path:raw->>storage_path')
+    .select('id,media_id,mime_type,file_name,message_type,raw')
     .eq('id', messageId)
-    .single();
+    .maybeSingle();
+  const msg = data as InboundMediaMessage | null;
+  if (!msg) return { url: null, fileName: null };
 
-  // Media sent by staff from the inbox keeps its own copy (see whatsappMediaService).
-  const own = msg as { storage_bucket?: string | null; storage_path?: string | null } | null;
-  if (own?.storage_path) {
-    const { data: signed } = await db.storage
-      .from(own.storage_bucket || 'documents')
-      .createSignedUrl(own.storage_path, 3600);
-    return { url: signed?.signedUrl ?? null, fileName: msg?.file_name ?? null };
+  const signedUrl = async (bucket: string | null | undefined, storagePath: string) => {
+    const { data: signed } = await db.storage.from(bucket || 'documents').createSignedUrl(storagePath, 3600);
+    return signed?.signedUrl ?? null;
+  };
+
+  // A copy already kept: media sent from the inbox (whatsappMediaService) or a customer's
+  // photo / voice note saved for the inbox (whatsappInboundMediaService).
+  const raw = (msg.raw ?? {}) as { storage_bucket?: string; storage_path?: string; media_expired?: boolean };
+  if (raw.storage_path) {
+    return { url: await signedUrl(raw.storage_bucket, raw.storage_path), fileName: msg.file_name ?? null };
   }
 
-  if (!msg?.media_id) return { url: null, fileName: msg?.file_name ?? null };
+  if (!msg.media_id) return { url: null, fileName: msg.file_name ?? null };
 
+  // CVs (PDFs) are kept by the CV pipeline as inbox attachments.
   const { data: att } = await db
     .from('inbox_attachments')
     .select('storage_bucket,storage_path,file_name')
     .eq('whatsapp_media_id', msg.media_id)
     .limit(1)
     .maybeSingle();
+  if (att?.storage_path) {
+    return { url: await signedUrl(att.storage_bucket, att.storage_path), fileName: att.file_name ?? msg.file_name ?? null };
+  }
 
-  if (!att?.storage_path) return { url: null, fileName: msg.file_name };
-
-  const { data: signed } = await db.storage
-    .from(att.storage_bucket ?? 'documents')
-    .createSignedUrl(att.storage_path, 3600);
-
-  return { url: signed?.signedUrl ?? null, fileName: att.file_name ?? msg.file_name };
+  // Nothing kept yet (e.g. received before copies were saved): fetch it from WhatsApp now.
+  if (raw.media_expired) return { url: null, fileName: msg.file_name ?? null, expired: true };
+  const copy = await saveInboundMediaCopy(msg);
+  if (copy.saved) return { url: await signedUrl(copy.bucket, copy.path), fileName: msg.file_name ?? null };
+  return { url: null, fileName: msg.file_name ?? null, expired: copy.expired };
 }

@@ -112,23 +112,53 @@ async function hydrateConversations(conversations: WhatsAppConversation[]): Prom
   }));
 }
 
-export async function listConversations(params?: { limit?: number; offset?: number }) {
-  const limit = params?.limit ?? 50;
-  const offset = params?.offset ?? 0;
+// The inbox list never needs the bot's working state (bot_flow / bot_step / bot_data),
+// which made every list request several times heavier.
+const CONVERSATION_LIST_COLUMNS =
+  'id,phone_number,display_name,candidate_id,last_message_preview,last_message_at,last_inbound_at,unread_count,reply_mode,taken_over_by,taken_over_at,created_at,updated_at';
+
+// Characters that would break a PostgREST `or=(...)` filter or act as wildcards.
+function cleanSearchTerm(value: string): string {
+  return String(value || '').replace(/[,()%*\\:"']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+
+export async function listConversations(params?: { limit?: number; offset?: number; search?: string }) {
+  const limit = Math.min(Math.max(params?.limit ?? 50, 1), 100);
+  const offset = Math.max(params?.offset ?? 0, 0);
+  const search = cleanSearchTerm(params?.search ?? '');
 
   const db = supabaseAdminClient();
-  const { data, error, count } = await db
+  let query = db
     .from('whatsapp_conversations')
-    .select('*', { count: 'exact' })
-    .order('last_message_at', { ascending: false, nullsFirst: false })
-    .range(offset, offset + limit - 1);
+    .select(CONVERSATION_LIST_COLUMNS, { count: 'exact' })
+    .order('last_message_at', { ascending: false, nullsFirst: false });
+
+  if (search) {
+    // Search every conversation, not just the page on screen: number, WhatsApp name,
+    // or the linked candidate's name.
+    const filters = [`display_name.ilike.%${search}%`];
+    const digits = search.replace(/\D/g, '');
+    if (digits.length >= 3) {
+      // People type "0300…" for Pakistani numbers that are stored as "92300…".
+      const key = digits.startsWith('0') ? digits.slice(1) : digits;
+      filters.push(`phone_number.ilike.%${key}%`);
+    }
+    if (/[a-z]/i.test(search)) {
+      const { data: matches } = await db.from('candidates').select('id').ilike('name', `%${search}%`).limit(200);
+      const ids = (matches ?? []).map((row: any) => String(row.id)).filter(Boolean);
+      if (ids.length) filters.push(`candidate_id.in.(${ids.join(',')})`);
+    }
+    query = query.or(filters.join(','));
+  }
+
+  const { data, error, count } = await query.range(offset, offset + limit - 1);
 
   if (error) {
     logger.error('Failed to list conversations', error);
     throw new AppError('Failed to list conversations', ErrorType.DATABASE, 500);
   }
 
-  const hydrated = await hydrateConversations((data ?? []) as WhatsAppConversation[]);
+  const hydrated = await hydrateConversations((data ?? []) as unknown as WhatsAppConversation[]);
   return { conversations: hydrated, total: count ?? 0, limit, offset };
 }
 
@@ -148,23 +178,40 @@ export async function getConversation(conversationId: string) {
   return (hydrated ?? (data as WhatsAppConversation)) as WhatsAppConversationView;
 }
 
-export async function listMessages(conversationId: string, params?: { limit?: number }) {
-  const limit = params?.limit ?? 200;
+// Everything the chat view shows, without the full webhook payload in `raw` (which made
+// long chats ~3x heavier). `buttons`/`kind` come from bot messages; `inbound` is the
+// original WhatsApp message, for button replies, reactions and similar.
+const MESSAGE_VIEW_COLUMNS =
+  'id,conversation_id,direction,message_type,body,status,created_at,media_id,mime_type,file_name,' +
+  'meta_message_id,is_template,template_name,sent_by_user_id,' +
+  'buttons:raw->buttons,kind:raw->>kind,inbound:raw->entry->0->changes->0->value->messages->0';
+
+export async function listMessages(conversationId: string, params?: { limit?: number; before?: string }) {
+  const limit = Math.min(Math.max(params?.limit ?? 200, 1), 500);
+  const before = params?.before && !Number.isNaN(Date.parse(params.before)) ? new Date(params.before).toISOString() : null;
 
   const db = supabaseAdminClient();
-  const { data, error } = await db
+  // Newest first, so a long chat always shows its latest messages; older ones are paged
+  // in with `before`. (This used to return the OLDEST 200, hiding everything newer.)
+  let query = db
     .from('whatsapp_messages')
-    .select('*')
+    .select(MESSAGE_VIEW_COLUMNS)
     .eq('conversation_id', conversationId)
-    .order('created_at', { ascending: true })
-    .limit(limit);
+    .order('created_at', { ascending: false })
+    .limit(limit + 1);
+  if (before) query = query.lt('created_at', before);
+
+  const { data, error } = await query;
 
   if (error) {
     logger.error('Failed to list messages', error);
     throw new AppError('Failed to list messages', ErrorType.DATABASE, 500);
   }
 
-  return { messages: (data ?? []) as WhatsAppMessage[] };
+  const rows = (data ?? []) as unknown as WhatsAppMessage[];
+  const hasMore = rows.length > limit;
+  const messages = rows.slice(0, limit).reverse();
+  return { messages, hasMore };
 }
 
 export async function markConversationRead(conversationId: string) {
@@ -359,6 +406,8 @@ export async function recordOutboundMessage(params: {
   raw?: any;
   sentByUserId?: string;
   sentAt?: Date;
+  /** False for messages that aren't a reply (e.g. scheduled reminders): unread is left as is. */
+  countsAsReply?: boolean;
 }) {
   const sentAtIso = (params.sentAt ?? new Date()).toISOString();
   const db = supabaseAdminClient();
@@ -389,10 +438,16 @@ export async function recordOutboundMessage(params: {
     throw new AppError('Failed to record outbound message', ErrorType.DATABASE, 500);
   }
 
-  // Update conversation last message
+  // Update conversation last message. A reply (staff, AI or bot) means the chat has been
+  // answered, so it no longer counts as unread — otherwise every AI-handled chat piles up
+  // unread messages nobody needs to look at.
   await db
     .from('whatsapp_conversations')
-    .update({ last_message_preview: params.body, last_message_at: sentAtIso })
+    .update({
+      last_message_preview: params.body,
+      last_message_at: sentAtIso,
+      ...(params.countsAsReply === false ? {} : { unread_count: 0 }),
+    })
     .eq('id', params.conversationId);
 
   return { message: inserted as WhatsAppMessage, duplicated: false as const };
@@ -445,7 +500,7 @@ export async function recordTemplateMessage(params: {
 
   await db
     .from('whatsapp_conversations')
-    .update({ last_message_preview: body, last_message_at: sentAtIso })
+    .update({ last_message_preview: body, last_message_at: sentAtIso, unread_count: 0 })
     .eq('id', params.conversationId);
 
   return { message: inserted as WhatsAppMessage, duplicated: false as const };

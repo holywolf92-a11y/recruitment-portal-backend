@@ -9,6 +9,46 @@ export interface AuthRequest extends Request {
 
 const EXT_TOKEN_PREFIX = 'fal_ext_';
 
+// Short-lived cache of verified Supabase sessions. Every API call used to do a Supabase
+// auth round trip plus a users-table lookup (~0.5–1 s from Railway), so screens that make
+// several calls (the WhatsApp inbox) felt slow. A verified token is reused for at most
+// 60 s and never past its own expiry; a role change or deactivation takes effect within
+// a minute.
+type CachedAuthUser = NonNullable<AuthRequest['user']>;
+const SESSION_CACHE_TTL_MS = 60_000;
+const SESSION_CACHE_MAX = 1000;
+const sessionCache = new Map<string, { user: CachedAuthUser; expiresAt: number }>();
+
+function jwtExpiryMs(token: string): number | null {
+  try {
+    const payload = JSON.parse(Buffer.from(token.split('.')[1] || '', 'base64url').toString('utf8'));
+    return typeof payload?.exp === 'number' ? payload.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+function getCachedSession(key: string): CachedAuthUser | null {
+  const hit = sessionCache.get(key);
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    sessionCache.delete(key);
+    return null;
+  }
+  return hit.user;
+}
+
+function cacheSession(key: string, token: string, user: CachedAuthUser) {
+  const tokenExpiry = jwtExpiryMs(token);
+  const expiresAt = Math.min(Date.now() + SESSION_CACHE_TTL_MS, tokenExpiry ?? Infinity);
+  if (expiresAt <= Date.now()) return;
+  if (sessionCache.size >= SESSION_CACHE_MAX) {
+    const oldest = sessionCache.keys().next().value;
+    if (oldest !== undefined) sessionCache.delete(oldest);
+  }
+  sessionCache.set(key, { user, expiresAt });
+}
+
 export async function authenticate(req: AuthRequest, res: Response, next: NextFunction) {
   const auth = req.headers.authorization;
   if (!auth || !auth.startsWith('Bearer ')) {
@@ -44,7 +84,14 @@ export async function authenticate(req: AuthRequest, res: Response, next: NextFu
       return next();
     }
 
-    // ── Supabase JWT path (unchanged) ───────────────────────────────────────
+    // ── Supabase JWT path ────────────────────────────────────────────────────
+    const cacheKey = hashToken(token);
+    const cached = getCachedSession(cacheKey);
+    if (cached) {
+      req.user = { ...cached };
+      return next();
+    }
+
     const supabase = supabaseAdminClient();
     const { data: { user }, error } = await supabase.auth.getUser(token);
 
@@ -65,6 +112,7 @@ export async function authenticate(req: AuthRequest, res: Response, next: NextFu
       role: resolved.role,
       linkedCandidateId: resolved.linkedCandidateId,
     };
+    cacheSession(cacheKey, token, { ...req.user });
 
     next();
   } catch (err) {

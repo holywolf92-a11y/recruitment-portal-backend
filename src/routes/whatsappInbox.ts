@@ -22,12 +22,16 @@ const router = Router();
 router.use(authenticate);
 router.use(requireRole('admin', 'manager', 'recruiter'));
 
+function intParam(value: unknown): number | undefined {
+  const n = parseInt(String(value ?? ''), 10);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 router.get(
   '/conversations',
   asyncHandler(async (req: AuthRequest, res: Response) => {
-    const limit = req.query.limit ? parseInt(String(req.query.limit), 10) : undefined;
-    const offset = req.query.offset ? parseInt(String(req.query.offset), 10) : undefined;
-    const result = await listConversations({ limit, offset });
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const result = await listConversations({ limit: intParam(req.query.limit), offset: intParam(req.query.offset), search });
     res.json(result);
   })
 );
@@ -43,8 +47,8 @@ router.get(
 router.get(
   '/conversations/:id/messages',
   asyncHandler(async (req: AuthRequest, res: Response) => {
-    const limit = req.query.limit ? parseInt(String(req.query.limit), 10) : undefined;
-    const result = await listMessages(req.params.id, { limit });
+    const before = typeof req.query.before === 'string' ? req.query.before : undefined;
+    const result = await listMessages(req.params.id, { limit: intParam(req.query.limit), before });
     res.json(result);
   })
 );

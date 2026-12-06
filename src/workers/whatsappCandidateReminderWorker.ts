@@ -180,6 +180,7 @@ async function sendReminder(conversation: ReminderConversation, phoneNumberId: s
     status: 'sent',
     raw: { kind: 'flow_reminder', flow: conversation.bot_flow, step, response },
     sentAt,
+    countsAsReply: false, // a nudge, not an answer: don't clear unread
   });
 
   const { reminderKey, count } = getReminderMetadata(conversation);

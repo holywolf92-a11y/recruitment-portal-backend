@@ -128,6 +128,49 @@ const CLOSED_NOTE: Record<Lang3, Record<'today' | 'tomorrow' | 'monday', string>
   },
 };
 
+const OPENS_NOTE: Record<Lang3, Record<'today' | 'tomorrow' | 'monday', string>> = {
+  roman_urdu: {
+    today: 'Abhi office band hai; office aaj subah 9 baje khulega. (Monday se Saturday, subah 9 se shaam 6 baje tak)',
+    tomorrow: 'Abhi office band hai; office kal subah 9 baje khulega. (Monday se Saturday, subah 9 se shaam 6 baje tak)',
+    monday: 'Abhi office band hai; office Monday subah 9 baje khulega. (Monday se Saturday, subah 9 se shaam 6 baje tak)',
+  },
+  english: {
+    today: 'Our office is closed right now and opens at 9am today. (Office hours: Monday to Saturday, 9am to 6pm Pakistan time)',
+    tomorrow: 'Our office is closed right now and opens tomorrow at 9am. (Office hours: Monday to Saturday, 9am to 6pm Pakistan time)',
+    monday: 'Our office is closed right now and opens on Monday at 9am. (Office hours: Monday to Saturday, 9am to 6pm Pakistan time)',
+  },
+  urdu: {
+    today: 'ابھی دفتر بند ہے؛ دفتر آج صبح 9 بجے کھلے گا۔ (پیر تا ہفتہ، صبح 9 سے شام 6 بجے تک)',
+    tomorrow: 'ابھی دفتر بند ہے؛ دفتر کل صبح 9 بجے کھلے گا۔ (پیر تا ہفتہ، صبح 9 سے شام 6 بجے تک)',
+    monday: 'ابھی دفتر بند ہے؛ دفتر پیر کی صبح 9 بجے کھلے گا۔ (پیر تا ہفتہ، صبح 9 سے شام 6 بجے تک)',
+  },
+};
+
+const PASSED_ON: Record<Lang3, string> = {
+  roman_urdu: 'Ji zaroor. Maine aapki baat Falisha team tak pohancha di hai. Is dauran agar aap kuch poochna chahein to main yahin hoon.',
+  english: "Of course. I've passed your message to the Falisha team. In the meantime, I'm here if you'd like to ask anything.",
+  urdu: 'جی ضرور۔ میں نے آپ کی بات فلیشا ٹیم تک پہنچا دی ہے۔ اس دوران اگر آپ کچھ پوچھنا چاہیں تو میں یہیں ہوں۔',
+};
+
+/**
+ * Live assistant mode: "asked for a person" without promising that or when the team replies
+ * (owner decision, 6 Dec 2026: staff rarely reply, so the chat stays with the assistant).
+ */
+export function passedOnNoticeText(lang: ReplyLanguage, status: OfficeStatus = officeStatus()): string {
+  const opens = officeOpensNote(lang, status);
+  return opens ? `${PASSED_ON[lang3(lang)]}\n${opens}` : PASSED_ON[lang3(lang)];
+}
+
+/** "The office is closed and opens …" (no promise of a reply), or null when the office is open. */
+export function officeOpensNote(lang: ReplyLanguage, status: OfficeStatus = officeStatus()): string | null {
+  return status.open || !status.next ? null : OPENS_NOTE[lang3(lang)][status.next];
+}
+
+/** "The office is closed — the team replies …" line, or null when the office is open. */
+export function officeClosedNote(lang: ReplyLanguage, status: OfficeStatus = officeStatus()): string | null {
+  return status.open || !status.next ? null : CLOSED_NOTE[lang3(lang)][status.next];
+}
+
 /** The customer is always told the team will reply here, plus when, if the office is closed. */
 export function handoffNoticeText(reason: HandoffReason, lang: ReplyLanguage, status: OfficeStatus = officeStatus()): string {
   const l = lang3(lang);

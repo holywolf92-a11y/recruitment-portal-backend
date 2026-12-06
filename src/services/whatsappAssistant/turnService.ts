@@ -23,6 +23,7 @@ import { pickReplyLanguage, type ReplyLanguage } from './language';
 import { fileAckText, fileKindOf, mainFileKind, type FileKind } from './messages';
 import { logAiDecision, estimateCostUsd } from './decisionLog';
 import { contactTypeForPartnerType, contactTypeSignal, setConversationContactType } from './contactType';
+import { assistantMode, runAssistantLiveTurn, runAssistantShadowTurn } from './assistantTurn';
 
 const logger = createLogger('WaTurn');
 
@@ -195,6 +196,14 @@ export async function processWhatsAppTurn(data: TurnJobData): Promise<{ status: 
   const inboundIds = burst.map((m) => m.id);
   const who = (conv as any).display_name || `+${phone}`;
 
+  const mode = assistantMode();
+  // Shadow: the new assistant drafts its own answer beside today's reply (sends nothing).
+  if (mode === 'shadow') {
+    void runAssistantShadowTurn({ conversationId: data.conversationId, phone, who, burstMessageIds: inboundIds }).catch((err) =>
+      logger.warn('Assistant shadow turn failed (non-fatal)', { err: err instanceof Error ? err.message : String(err) }),
+    );
+  }
+
   // A cheap first guess for the Employers / Agencies filters (tentative until confirmed).
   const signal = texts.length ? contactTypeSignal(texts.join('\n')) : null;
   if (signal) {
@@ -214,6 +223,20 @@ export async function processWhatsAppTurn(data: TurnJobData): Promise<{ status: 
         });
       }
     });
+  }
+
+  // Live: the new assistant answers instead of today's reply. If it cannot answer, today's reply runs below.
+  if (mode === 'live') {
+    const live = await runAssistantLiveTurn({
+      conversationId: data.conversationId,
+      phone,
+      who,
+      burstMessageIds: inboundIds,
+      send: (body, raw, countsAsReply) =>
+        sendAndRecord({ conversationId: data.conversationId, phoneNumberId: data.phoneNumberId, to: phone, body, raw, countsAsReply }),
+    });
+    if (live.status !== 'fallback') return { status: `assistant_${live.status}` };
+    logger.warn('Assistant could not answer; sending the old reply instead', { conversationId: data.conversationId });
   }
 
   const sendFileAck = async (kind: FileKind, reason: string) => {
@@ -325,11 +348,14 @@ export async function processWhatsAppTurn(data: TurnJobData): Promise<{ status: 
   }
 
   if (!superseded && decision.shouldSwitchToHuman) {
-    const { error: modeError } = await db
-      .from('whatsapp_conversations')
-      .update({ reply_mode: 'human', taken_over_by: null, taken_over_at: new Date().toISOString() })
-      .eq('id', data.conversationId);
-    if (modeError) logger.warn('Failed to switch conversation to staff (non-fatal)', { err: modeError.message });
+    // Live mode never silences a chat (owner decision, 6 Dec 2026): staff get the alert, the bot keeps answering.
+    if (mode !== 'live') {
+      const { error: modeError } = await db
+        .from('whatsapp_conversations')
+        .update({ reply_mode: 'human', taken_over_by: null, taken_over_at: new Date().toISOString() })
+        .eq('id', data.conversationId);
+      if (modeError) logger.warn('Failed to switch conversation to staff (non-fatal)', { err: modeError.message });
+    }
     void notifyStaffAlert({
       kind: 'handoff',
       conversationId: data.conversationId,

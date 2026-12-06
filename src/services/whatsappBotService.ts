@@ -26,7 +26,8 @@ import { PUBLIC_JOBS_URL, resolveFrontendUrl } from '../utils/publicUrl';
 import { dispatchPortalAccessLink, ensurePortalAccount } from './portalAccessService';
 import { SOCIAL_LINKS } from '../config/socialLinks';
 import { notifyStaffAlert } from './staffPushService';
-import { handoffNoticeText } from './whatsappAssistant/messages';
+import { handoffNoticeText, passedOnNoticeText } from './whatsappAssistant/messages';
+import { assistantMode } from './whatsappAssistant/assistantMode';
 import { conversationReplyLanguage } from './whatsappAssistant/conversationLanguage';
 import { logAiDecision } from './whatsappAssistant/decisionLog';
 import { setContactTypeForPhone } from './whatsappAssistant/contactType';
@@ -552,9 +553,11 @@ async function switchToHuman(
   phoneNumber: string,
 ): Promise<void> {
   await resetBotState(phoneNumber);
+  // Live assistant: the chat stays with the assistant (staff rarely reply; owner decision 6 Dec 2026).
+  const keepAssistant = assistantMode() === 'live';
 
   // Switch conversation to human mode
-  if (convId) {
+  if (convId && !keepAssistant) {
     const db = supabaseAdminClient();
     try {
       await db
@@ -564,10 +567,10 @@ async function switchToHuman(
     } catch { /* non-fatal */ }
   }
 
-  // Never a silent hand-off (and no more old 0300 contact block): the customer is told the team
-  // will reply in this chat, staff get an alert, and the chat stays unread until someone answers.
+  // Never a silent hand-off (and no more old 0300 contact block): the customer is told it was
+  // passed on, staff get an alert, and the chat stays unread until someone answers.
   const language = await conversationReplyLanguage(convId, phoneNumber);
-  const notice = handoffNoticeText('asked_for_person', language);
+  const notice = keepAssistant ? passedOnNoticeText(language) : handoffNoticeText('asked_for_person', language);
   await sendText(phoneNumberId, accessToken, to, notice);
   if (convId) {
     await recordOutboundMessage({

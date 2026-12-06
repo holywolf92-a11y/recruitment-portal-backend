@@ -35,6 +35,7 @@ export interface AiDecisionRow {
 
 // USD per 1M tokens: [input, cached input, output]. Unknown models get no cost figure.
 const PRICES: Record<string, [number, number, number]> = {
+  'gpt-6-luna': [0.1, 0.01, 0.5],
   'gpt-4o-mini': [0.15, 0.075, 0.6],
   'gpt-4.1-mini': [0.4, 0.1, 1.6],
   'gpt-4.1-nano': [0.1, 0.025, 0.4],

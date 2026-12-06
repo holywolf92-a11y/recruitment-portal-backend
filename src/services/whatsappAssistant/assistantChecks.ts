@@ -1,0 +1,256 @@
+/**
+ * Checks code runs on every assistant reply before anything is sent or saved
+ * (proposal section 15, "Checks code runs on every reply"). The AI proposes, code decides.
+ *
+ * Pure functions: no database, no network. Tested offline.
+ */
+import { canonicalPhone } from './phone';
+import { detectLanguage, type ReplyLanguage } from './language';
+import type { AssistantAction, AssistantOutput } from './replySchema';
+
+export const MAX_REPLY_CHARS = 700;
+export const MAX_JOB_LIST_CHARS = 1000;
+const ALLOWED_LINK_HOSTS = ['falishamanpower.com', 'falishajobs.com'];
+
+// ── Money ────────────────────────────────────────────────────────────────────
+
+const CURRENCY = String.raw`(?:rs\.?|pkr|rupees?|rupay|rupaye|rupe|sar|riyals?|aed|dirhams?|dhs|qar|kwd|omr|bhd|usd|dollars?|euros?|eur|€|£|\$)`;
+const MAGNITUDE = String.raw`(?:hazar|hazaar|hzar|lakh|lac|lakhs|crore|k)\b`;
+const MONEY_RE = new RegExp(String.raw`${CURRENCY}\s*\d[\d,.]*|\d[\d,.]*\s*(?:${CURRENCY}|${MAGNITUDE})`, 'gi');
+
+/** Amounts in the reply that are not in FACTS or the customer's own messages. */
+export function moneyMentions(reply: string, allowedText: string): string[] {
+  const allowedDigits = new Set((allowedText.match(/\d[\d,.]*/g) || []).map((n) => n.replace(/[^\d]/g, '')).filter(Boolean));
+  return (reply.match(MONEY_RE) || []).filter((m) => {
+    const digits = m.replace(/[^\d]/g, '');
+    return !digits || !allowedDigits.has(digits);
+  });
+}
+
+// ── Links and phone numbers ──────────────────────────────────────────────────
+
+const URL_RE = /\bhttps?:\/\/[^\s<>()]+|\bwww\.[^\s<>()]+/gi;
+const PHONE_RE = /\+?\d[\d\s-]{8,}\d/g;
+
+function cleanUrl(url: string): string {
+  return url.replace(/[.,;:!?*_]+$/, '');
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url.startsWith('http') ? url : `https://${url}`).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+export function urlsIn(text: string): string[] {
+  return (String(text || '').match(URL_RE) || []).map(cleanUrl);
+}
+
+export function phonesIn(text: string): string[] {
+  return (String(text || '').match(PHONE_RE) || []).map((p) => p.trim()).filter((p) => p.replace(/\D/g, '').length >= 10);
+}
+
+/** Removes links that are not ours (and not in FACTS) and phone numbers that are not in FACTS. */
+export function stripDisallowedLinksAndNumbers(reply: string, factsTextValue: string): { reply: string; removed: string[] } {
+  const removed: string[] = [];
+  const factUrls = new Set(urlsIn(factsTextValue));
+  const factPhones = new Set(phonesIn(factsTextValue).map(canonicalPhone));
+  let out = reply;
+  for (const url of urlsIn(reply)) {
+    const host = hostOf(url);
+    const ours = ALLOWED_LINK_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+    if (!ours && !factUrls.has(url)) {
+      out = out.split(url).join('');
+      removed.push(url);
+    }
+  }
+  for (const phone of phonesIn(out)) {
+    if (!factPhones.has(canonicalPhone(phone))) {
+      out = out.split(phone).join('');
+      removed.push(phone);
+    }
+  }
+  if (removed.length) out = out.replace(/[ \t]+([.,:;!?])/g, '$1').replace(/[ \t]{2,}/g, ' ').replace(/:\s*$/gm, '').trim();
+  return { reply: out, removed };
+}
+
+// ── Internal words ───────────────────────────────────────────────────────────
+
+const INTERNAL_WORDS = /\b(FACTS|CONTACT CARD|MODULE|SUMMARY|OFFICE NOW|REPLY LANGUAGE|ALREADY SENT|INTRODUCED|JOBS \(open|status_text|next_document|fields_to_save|contact_type|type_source|note_for_staff|summary_update)\b/;
+
+export function internalWords(reply: string, factLabels: string[] = []): string[] {
+  const found: string[] = [];
+  const m = reply.match(INTERNAL_WORDS);
+  if (m) found.push(m[1]);
+  for (const label of factLabels) if (label.length >= 6 && reply.includes(`[${label}]`)) found.push(label);
+  return found;
+}
+
+// ── Closings ─────────────────────────────────────────────────────────────────
+
+const CLOSING_RE =
+  /^(ok+|okay|okey|k|kk|thanks?|thank you|thank u|thx|ty|shukriya|shukria|shukrya|jazakallah|jazak allah|jazakallah khair|theek hai|thik hai|theek|thik|ji|jee|g|done|acha|accha|achha|alright|fine|ok shukriya|ok thanks|ok ji|👍|🙏|❤️|👌|✅)[\s.!🙏👍❤️👌]*$/iu;
+
+export function isClosingMessage(text: string): boolean {
+  const t = String(text || '').trim();
+  return Boolean(t) && CLOSING_RE.test(t);
+}
+
+// ── Actions ──────────────────────────────────────────────────────────────────
+
+export interface CardFacts {
+  name?: string | null;
+  trade?: string | null;
+  companyName?: string | null;
+  hasEmployerRecord?: boolean;
+  hasPartnerRecord?: boolean;
+  jobsAvailable?: boolean;
+}
+
+export interface ActionResult {
+  action: AssistantAction;
+  status: 'ok' | 'skipped';
+  reason?: string;
+}
+
+/**
+ * Save actions code adds itself when the details are there, whatever the model proposed
+ * (section 14: save as soon as the company / trade with quantity, agency name, or name and
+ * trade are known). `type` is the contact type after this reply.
+ */
+export function impliedActions(output: AssistantOutput, type: string | null, card: CardFacts): AssistantAction[] {
+  const f = output.fields_to_save;
+  const out: AssistantAction[] = [];
+  if (type === 'employer' && (f.company_name || (f.roles || []).some((r) => r.trade && r.quantity))) out.push('save_employer_lead');
+  if (type === 'agency' && f.agency_name) out.push('save_agency_lead');
+  if (type === 'job_seeker' && (f.full_name || card.name) && (f.trade || card.trade)) out.push('save_candidate');
+  return out.filter((a) => !output.actions.includes(a));
+}
+
+/** Whether each proposed action has what it needs (section 15). Nothing runs here. */
+export function checkActions(output: AssistantOutput, card: CardFacts): ActionResult[] {
+  const f = output.fields_to_save;
+  const name = f.full_name || card.name;
+  const trade = f.trade || card.trade;
+  const uniq = [...new Set(output.actions)];
+  return uniq.map((action): ActionResult => {
+    switch (action) {
+      case 'save_candidate':
+        return name && trade ? { action, status: 'ok' } : { action, status: 'skipped', reason: 'needs name and trade' };
+      case 'save_employer_lead': {
+        const roleWithQty = (f.roles || []).some((r) => r.trade && r.quantity);
+        return f.company_name || card.companyName || roleWithQty ? { action, status: 'ok' } : { action, status: 'skipped', reason: 'needs company or a trade with quantity' };
+      }
+      case 'save_agency_lead':
+        return f.agency_name ? { action, status: 'ok' } : { action, status: 'skipped', reason: 'needs agency name' };
+      case 'send_portal_link':
+        return card.hasPartnerRecord || card.hasEmployerRecord ? { action, status: 'ok' } : { action, status: 'skipped', reason: 'needs a partner or employer record' };
+      case 'send_job_matches':
+        return card.jobsAvailable && trade ? { action, status: 'ok' } : { action, status: 'skipped', reason: card.jobsAvailable ? 'needs trade' : 'no job listings feed yet' };
+      default:
+        return { action, status: 'skipped', reason: 'unknown action' };
+    }
+  });
+}
+
+// ── All checks for one draft ─────────────────────────────────────────────────
+
+export interface CheckInput {
+  output: AssistantOutput;
+  targetLanguage: ReplyLanguage;
+  /** The customer's messages in this burst (joined). */
+  burstText: string;
+  /** Customer messages + FACTS: amounts here may be repeated. */
+  allowedMoneyText: string;
+  factsText: string;
+  factLabels: string[];
+  alreadySent: string[];
+}
+
+export interface CheckResult {
+  /** Problems worth one more try from the model. */
+  regenerate: string[];
+  /** Everything that fired, for the decision log. */
+  fired: string[];
+  /** Reply after code fixes (links/numbers removed, buttons trimmed). */
+  reply: string;
+  buttons: string[];
+  money: string[];
+}
+
+export function checkDraft(input: CheckInput): CheckResult {
+  const { output } = input;
+  const fired: string[] = [];
+  const regenerate: string[] = [];
+
+  let reply = String(output.reply || '').trim();
+  const closing = isClosingMessage(input.burstText);
+
+  // WhatsApp bold is *text*; Markdown **text** would show the extra stars.
+  if (/\*\*[^*\n]+\*\*/.test(reply)) {
+    reply = reply.replace(/\*\*([^*\n]+)\*\*/g, '*$1*');
+    fired.push('markdown_bold_fixed');
+  }
+
+  if (!reply) {
+    if (!(closing && !output.handoff.needed)) {
+      fired.push('empty_reply');
+      regenerate.push('The reply was empty, but the customer is not just closing the conversation. Write a reply.');
+    } else {
+      fired.push('closing_no_reply');
+    }
+  }
+
+  const money = moneyMentions(reply, input.allowedMoneyText);
+  if (money.length) {
+    fired.push('money');
+    regenerate.push(`The reply states an amount (${money.join(', ')}). Never state fees, costs or amounts; say the team will confirm and hand over.`);
+  }
+
+  const internal = internalWords(reply, input.factLabels);
+  if (internal.length) {
+    fired.push('internal_words');
+    regenerate.push(`The reply contains internal words (${internal.join(', ')}). Write it as a normal WhatsApp message without them.`);
+  }
+
+  const links = stripDisallowedLinksAndNumbers(reply, input.factsText);
+  if (links.removed.length) {
+    fired.push('removed_links_or_numbers');
+    reply = links.reply;
+  }
+
+  const repeated = urlsIn(reply).filter((u) => input.alreadySent.includes(u));
+  if (repeated.length && !/\b(link|website|site|web|number|nmbr|no\.|dobara|again|phir se|bhej|send)\b/i.test(input.burstText)) {
+    fired.push('repeated_link');
+  }
+
+  const limit = urlsIn(reply).length >= 2 ? MAX_JOB_LIST_CHARS : MAX_REPLY_CHARS;
+  if (reply.length > limit) {
+    fired.push('too_long');
+    regenerate.push(`The reply is ${reply.length} characters. Keep it under ${limit} characters: 1-3 short lines.`);
+  }
+
+  if (reply) {
+    const replyLang = detectLanguage(reply);
+    const target = input.targetLanguage;
+    const mismatch =
+      replyLang !== null &&
+      replyLang !== target &&
+      // Greetings like "Walaikum assalam" in an English reply are fine.
+      !(target === 'english' && replyLang === 'roman_urdu' && !/\b(hai|hain|hoon|aap|mein|kya|nahi|karein|dein)\b/i.test(reply));
+    if (mismatch) {
+      fired.push(`language_${replyLang}_not_${target}`);
+      regenerate.push(`The reply must be in ${target.replace('_', ' ')}, the customer's language.`);
+    }
+  }
+
+  let buttons = (output.buttons || []).map((b) => String(b).trim()).filter(Boolean);
+  if (buttons.length > 3 || buttons.some((b) => b.length > 20)) {
+    fired.push('buttons_trimmed');
+    buttons = buttons.slice(0, 3).map((b) => b.slice(0, 20));
+  }
+
+  return { regenerate, fired, reply, buttons, money };
+}

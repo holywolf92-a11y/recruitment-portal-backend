@@ -1,0 +1,472 @@
+/**
+ * The new WhatsApp assistant: one model call per customer turn, strict JSON out, code checks.
+ *
+ *   router (code)  -> picks ONE prompt module from the contact type
+ *   context (code) -> language, contact card, summary, facts, jobs, office now, links already sent
+ *   model          -> gpt-6-luna (reasoning effort "none"), gpt-4o-mini fallback, strict schema
+ *   checks (code)  -> money, links/numbers, internal words, length, language, empty reply, actions
+ *
+ * No database access here: the turn runner loads the data, the test suite passes its own.
+ */
+import { CORE_PROMPT, MODULES, PROMPT_VERSION, type ModuleId } from './assistantPrompts';
+import { REPLY_SCHEMA, type AssistantContactType, type AssistantOutput, type HandoffReasonValue } from './replySchema';
+import { checkActions, checkDraft, impliedActions, isClosingMessage, phonesIn, urlsIn, type ActionResult } from './assistantChecks';
+import { factsText, type Fact } from './knowledge';
+import { fileKindOf, handoffNoticeText, officeOpensNote, type HandoffReason } from './messages';
+import type { OfficeStatus, ReplyLanguage } from './language';
+import { estimateCostUsd } from './decisionLog';
+
+export const DEFAULT_ASSISTANT_MODEL = 'gpt-6-luna';
+export const DEFAULT_ASSISTANT_FALLBACK_MODEL = 'gpt-4o-mini';
+const ATTEMPT_TIMEOUT_MS = 20_000;
+const HISTORY_TURNS = 14;
+/** A reply that already says when the team will answer (opening day or time). */
+const OPENING_MENTIONED = /\b(monday|tomorrow|kal|subah|9\s*(am|baje))\b|پیر|کل|صبح|الاثنين|غدا/i;
+
+export type TypeSource = 'none' | 'rule' | 'ai' | 'record' | 'staff';
+
+export interface ContactCard {
+  type: AssistantContactType | null;
+  typeSource: TypeSource;
+  typeConfidence: number | null;
+  /** Shown to the model in this order; empty values are left out. */
+  fields: Record<string, string | number | boolean | string[] | null | undefined>;
+  hasEmployerRecord?: boolean;
+  hasPartnerRecord?: boolean;
+}
+
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+// ── Router ───────────────────────────────────────────────────────────────────
+
+const TYPE_MODULES: Partial<Record<AssistantContactType, ModuleId>> = {
+  job_seeker: 'job_seeker',
+  candidate: 'candidate',
+  employer: 'employer',
+  agency: 'agency',
+  partner: 'partner',
+  other: 'other',
+};
+
+/** One module per reply (section 14). 'skip' = never answer (staff numbers). */
+export function routeModule(card: ContactCard, staffSpokeLast: boolean): ModuleId | 'skip' {
+  if (card.type === 'staff') return 'skip';
+  if (staffSpokeLast) return 'after_human';
+  const trusted =
+    card.typeSource === 'record' ||
+    card.typeSource === 'staff' ||
+    card.typeSource === 'ai' ||
+    (card.typeSource === 'rule' && (card.typeConfidence ?? 0) >= 0.7);
+  if (card.type && trusted && TYPE_MODULES[card.type]) return TYPE_MODULES[card.type]!;
+  return 'first_contact';
+}
+
+// ── Conversation from stored messages ────────────────────────────────────────
+
+export interface StoredMessage {
+  id?: string;
+  direction: 'inbound' | 'outbound' | 'ai' | string;
+  message_type?: string | null;
+  body?: string | null;
+  mime_type?: string | null;
+  file_name?: string | null;
+  sent_by_user_id?: string | null;
+  kind?: string | null;
+  is_template?: boolean | null;
+  template_name?: string | null;
+  /** Meta webhook objects for button taps (stored body is just "[interactive]" / "[button]"). */
+  tap?: { button_reply?: { title?: string }; list_reply?: { title?: string } } | null;
+  btn?: { text?: string } | null;
+}
+
+/** Columns to select from whatsapp_messages for messageForModel. */
+export const STORED_MESSAGE_COLUMNS =
+  'id,direction,message_type,body,mime_type,file_name,sent_by_user_id,is_template,template_name,created_at,kind:raw->>kind,' +
+  'tap:raw->entry->0->changes->0->value->messages->0->interactive,btn:raw->entry->0->changes->0->value->messages->0->button';
+
+function captionOf(body: string | null | undefined): string {
+  const t = String(body || '').trim();
+  return t && !t.startsWith('[') ? t : '';
+}
+
+/** Other WhatsApp message types, stored as "[type]" (null = leave out). */
+const OTHER_EVENTS: Record<string, string | null> = {
+  unsupported: '[customer sent something WhatsApp cannot show here, such as a view-once photo, a poll or a new message type]',
+  sticker: '[customer sent a sticker]',
+  location: '[customer shared a location]',
+  contacts: '[customer shared a contact card]',
+  order: '[customer sent an order message]',
+  reaction: null,
+  system: null,
+};
+
+/** What one stored message looks like to the model (events in square brackets). */
+export function messageForModel(m: StoredMessage): ChatTurn | null {
+  const body = String(m.body || '').trim();
+  if (m.direction === 'inbound') {
+    const kind = fileKindOf(m);
+    if (kind) {
+      const name = m.file_name ? ` "${m.file_name}"` : '';
+      const event =
+        kind === 'pdf' ? `[customer sent a PDF file${name}; the team's system reads CVs automatically]`
+        : kind === 'word' ? `[customer sent a Word file${name}; the system only reads CVs sent as PDF: if it is their CV, thank them and ask them kindly to send it as a PDF]`
+        : kind === 'image' ? '[customer sent a photo; it has not been read yet; it may be a document such as a CV, passport or CNIC, and the team will check it]'
+        : kind === 'audio' ? '[customer sent a voice note; it could not be listened to and has no transcript]'
+        : kind === 'video' ? '[customer sent a video]'
+        : `[customer sent a file${name}]`;
+      const caption = captionOf(body);
+      return { role: 'user', content: caption ? `${event}\n${caption}` : event };
+    }
+    if (!body || body.startsWith('[FALISHA_BRIDGE]')) return null;
+    const bare = body.match(/^\[(\w+)\]$/)?.[1]?.toLowerCase();
+    if (bare && OTHER_EVENTS[bare] !== undefined) return OTHER_EVENTS[bare] ? { role: 'user', content: OTHER_EVENTS[bare]! } : null;
+    if (/^\[(interactive|button)\]/i.test(body)) {
+      const title = String(m.tap?.button_reply?.title || m.tap?.list_reply?.title || m.btn?.text || body.replace(/^\[(interactive|button)\]\s*/i, '')).trim();
+      return { role: 'user', content: title ? `[customer tapped the button "${title.slice(0, 60)}"]` : '[customer tapped a menu button]' };
+    }
+    return { role: 'user', content: body };
+  }
+  if (!body) return null;
+  if (m.is_template || /^\[template:/i.test(body)) {
+    return { role: 'assistant', content: `[template message sent: ${m.template_name || body.replace(/^\[template:\s*/i, '').replace(/\].*$/, '')}]` };
+  }
+  const text = body.replace(/^\[(buttons|list)\]\s*/i, '').slice(0, 600);
+  if (m.sent_by_user_id) return { role: 'assistant', content: `[staff message] ${text}` };
+  return { role: 'assistant', content: text };
+}
+
+/** Merges consecutive messages from the same side, as WhatsApp users send bursts. */
+export function mergeTurns(turns: ChatTurn[]): ChatTurn[] {
+  const out: ChatTurn[] = [];
+  for (const t of turns) {
+    const last = out[out.length - 1];
+    if (last && last.role === t.role) last.content = `${last.content}\n${t.content}`;
+    else out.push({ ...t });
+  }
+  return out;
+}
+
+/** Links and phone numbers we already sent in this chat (so the model does not repeat them). */
+export function alreadySentIn(messages: StoredMessage[]): string[] {
+  const set = new Set<string>();
+  for (const m of messages) {
+    if (m.direction === 'inbound') continue;
+    for (const u of urlsIn(String(m.body || ''))) set.add(u);
+    for (const p of phonesIn(String(m.body || ''))) set.add(p);
+  }
+  return [...set];
+}
+
+// ── Context block ────────────────────────────────────────────────────────────
+
+function officeNowLine(office: OfficeStatus): string {
+  if (office.open) return 'open now (closes at 6pm Pakistan time)';
+  const when = office.next === 'today' ? 'today at 9am' : office.next === 'tomorrow' ? 'tomorrow at 9am' : 'on Monday at 9am';
+  return `closed now; the team replies when it opens ${when} (Pakistan time)`;
+}
+
+function cardText(card: ContactCard): string {
+  const lines = [
+    `type: ${card.type ?? 'unknown'} (source ${card.typeSource}${card.typeConfidence != null ? `, ${card.typeConfidence}` : ''})`,
+  ];
+  for (const [key, value] of Object.entries(card.fields)) {
+    if (value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length)) continue;
+    lines.push(`${key}: ${Array.isArray(value) ? value.join(', ') : String(value)}`);
+  }
+  return lines.join('\n');
+}
+
+export interface ContextInput {
+  language: ReplyLanguage;
+  alreadySent: string[];
+  moduleId: ModuleId;
+  card: ContactCard;
+  summary: string | null;
+  facts: Fact[];
+  jobs: string[];
+  office: OfficeStatus;
+}
+
+/** An assistant message that already said it is Falisha's AI assistant. */
+const INTRO_RE = /\bAI\b[^.\n]{0,25}(assistant|assistent)|AI اسسٹنٹ|اے آئی|مساعد/i;
+
+export function buildContextBlock(input: ContextInput & { introduced?: boolean }): string {
+  return [
+    `# REPLY LANGUAGE: ${input.language} (detected from the customer's latest message; use it)`,
+    `# INTRODUCED: ${input.introduced ? 'yes, you already said in this chat that you are the AI assistant; do not say it again unless asked' : 'not yet in this chat'}`,
+    `# ALREADY SENT IN THIS CHAT: ${input.alreadySent.length ? input.alreadySent.join(' ') : 'nothing yet'} (do not send these again unless asked)`,
+    `# OFFICE NOW: ${officeNowLine(input.office)}`,
+    '',
+    `# MODULE: ${input.moduleId}`,
+    MODULES[input.moduleId],
+    '',
+    '# CONTACT CARD',
+    cardText(input.card),
+    '',
+    '# SUMMARY',
+    input.summary?.trim() || '(none yet)',
+    '',
+    '# FACTS',
+    factsText(input.facts),
+    '',
+    '# JOBS (open listings)',
+    input.jobs.length ? input.jobs.join('\n') : '(no individual listings available here; use the jobs link from FACTS)',
+  ].join('\n');
+}
+
+// ── Model call ───────────────────────────────────────────────────────────────
+
+interface ModelResult {
+  output: AssistantOutput | null;
+  usage: { input: number; cached: number; output: number };
+  error: string | null;
+  ms: number;
+}
+
+const isReasoningModel = (model: string) => /^(gpt-5|gpt-6|o\d)/i.test(model);
+
+async function callModel(apiKey: string, model: string, messages: Array<{ role: string; content: string }>): Promise<ModelResult> {
+  const started = Date.now();
+  const base: Record<string, unknown> = { model, messages, response_format: { type: 'json_schema', json_schema: REPLY_SCHEMA } };
+  const variants: Array<Record<string, unknown>> = isReasoningModel(model)
+    ? [{ ...base, reasoning_effort: 'none', max_completion_tokens: 1200 }, { ...base, max_completion_tokens: 2500 }]
+    : [{ ...base, temperature: 0.3, max_tokens: 900 }];
+  let lastError = 'no attempt';
+  for (const body of variants) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ATTEMPT_TIMEOUT_MS);
+    try {
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      const data: any = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        lastError = `HTTP ${res.status}: ${String(data?.error?.message || '').slice(0, 200)}`;
+        // Only a rejected parameter is worth the next variant.
+        if (res.status === 400 && /reasoning|unsupported|not supported|unrecognized/i.test(lastError)) continue;
+        break;
+      }
+      const u = data?.usage || {};
+      const usage = { input: Number(u.prompt_tokens) || 0, cached: Number(u.prompt_tokens_details?.cached_tokens) || 0, output: Number(u.completion_tokens) || 0 };
+      const content = data?.choices?.[0]?.message?.content;
+      if (!content) return { output: null, usage, error: data?.choices?.[0]?.message?.refusal ? 'model refused' : 'empty response', ms: Date.now() - started };
+      return { output: JSON.parse(content) as AssistantOutput, usage, error: null, ms: Date.now() - started };
+    } catch (err) {
+      lastError = err instanceof Error && err.name === 'AbortError' ? `timeout after ${ATTEMPT_TIMEOUT_MS} ms` : err instanceof Error ? err.message : String(err);
+      break;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { output: null, usage: { input: 0, cached: 0, output: 0 }, error: lastError, ms: Date.now() - started };
+}
+
+// ── One assistant reply ──────────────────────────────────────────────────────
+
+export interface DraftInput {
+  apiKey: string;
+  history: ChatTurn[];
+  /** Customer messages and events of this turn, oldest first. */
+  burst: string[];
+  card: ContactCard;
+  summary: string | null;
+  moduleId: ModuleId;
+  language: ReplyLanguage;
+  alreadySent: string[];
+  facts: Fact[];
+  jobs: string[];
+  office: OfficeStatus;
+  model?: string;
+  fallbackModel?: string;
+}
+
+export interface DraftResult {
+  ok: boolean;
+  output: AssistantOutput | null;
+  reply: string;
+  buttons: string[];
+  handoff: { needed: boolean; reason: HandoffReasonValue | null; urgency: 'normal' | 'high' | 'urgent'; note: string | null };
+  contactType: { proposed: AssistantContactType | null; confidence: number | null; accepted: boolean; why: string };
+  actions: ActionResult[];
+  checks: string[];
+  attempts: number;
+  model: string | null;
+  fallbackUsed: boolean;
+  usage: { input: number; cached: number; output: number };
+  costUsd: number | null;
+  latencyMs: number;
+  error: string | null;
+  promptVersion: string;
+  moduleId: ModuleId;
+  factKeys: string[];
+}
+
+function holdingReply(reason: HandoffReason, input: DraftInput): string {
+  const forEmployer = reason === 'fees' && input.card.type === 'employer';
+  return handoffNoticeText(forEmployer ? 'employer_commercial' : reason, input.language, input.office);
+}
+
+export async function draftAssistantReply(input: DraftInput): Promise<DraftResult> {
+  const started = Date.now();
+  const model = input.model || process.env.WHATSAPP_ASSISTANT_MODEL || DEFAULT_ASSISTANT_MODEL;
+  const fallbackModel = input.fallbackModel || process.env.WHATSAPP_ASSISTANT_FALLBACK_MODEL || DEFAULT_ASSISTANT_FALLBACK_MODEL;
+  const facts = factsText(input.facts);
+  const introduced = input.history.some((t) => t.role === 'assistant' && INTRO_RE.test(t.content));
+  const context = buildContextBlock({ ...input, introduced });
+  const burstText = input.burst.join('\n');
+  const messages: Array<{ role: string; content: string }> = [
+    { role: 'system', content: CORE_PROMPT },
+    { role: 'system', content: context },
+    ...mergeTurns(input.history.slice(-HISTORY_TURNS)),
+    { role: 'user', content: burstText },
+  ];
+
+  const usage = { input: 0, cached: 0, output: 0 };
+  let cost = 0;
+  let costKnown = true;
+  const checks: string[] = [];
+  let usedModel: string | null = null;
+  let fallbackUsed = false;
+  let output: AssistantOutput | null = null;
+  let error: string | null = null;
+  let attempts = 0;
+  let check = null as ReturnType<typeof checkDraft> | null;
+
+  const addUsage = (m: string, u: ModelResult['usage']) => {
+    usage.input += u.input;
+    usage.cached += u.cached;
+    usage.output += u.output;
+    const c = estimateCostUsd(m, u.input, u.cached, u.output);
+    if (c === null) costKnown = false;
+    else cost += c;
+  };
+
+  for (let pass = 0; pass < 2; pass++) {
+    attempts++;
+    let result = await callModel(input.apiKey, model, messages);
+    addUsage(model, result.usage);
+    usedModel = model;
+    if (!result.output && fallbackModel && fallbackModel !== model) {
+      checks.push(`model_failed:${model}`);
+      result = await callModel(input.apiKey, fallbackModel, messages);
+      addUsage(fallbackModel, result.usage);
+      usedModel = fallbackModel;
+      fallbackUsed = true;
+    }
+    if (!result.output) {
+      error = result.error;
+      break;
+    }
+    output = result.output;
+    check = checkDraft({
+      output,
+      targetLanguage: input.language,
+      burstText,
+      allowedMoneyText: `${input.history.filter((t) => t.role === 'user').map((t) => t.content).join('\n')}\n${burstText}\n${facts}`,
+      factsText: facts,
+      factLabels: input.facts.map((f) => f.label),
+      alreadySent: input.alreadySent,
+    });
+    checks.push(...check.fired.map((c) => (pass ? `retry:${c}` : c)));
+    if (!check.regenerate.length || pass === 1) break;
+    messages.push({ role: 'assistant', content: output.reply || '(empty reply)' });
+    messages.push({ role: 'system', content: `Your reply was rejected by the checks:\n- ${check.regenerate.join('\n- ')}\nReturn the full JSON again with a corrected reply.` });
+  }
+
+  let reply = check?.reply ?? '';
+  let handoff: DraftResult['handoff'] = output
+    ? { needed: output.handoff.needed, reason: output.handoff.reason, urgency: output.handoff.urgency, note: output.handoff.note_for_staff }
+    : { needed: true, reason: 'not_resolved', urgency: 'normal', note: 'The assistant could not produce a reply.' };
+
+  // What code does when the model still breaks a rule after one retry.
+  if (!output) {
+    reply = holdingReply('ai_failed', input);
+    checks.push('no_model_output');
+  } else if (check && check.money.length) {
+    reply = holdingReply('fees', input);
+    handoff = { needed: true, reason: 'money', urgency: handoff.urgency, note: handoff.note || 'Asked about fees or money.' };
+    checks.push('money_replaced_with_holding_line');
+  } else if (check && check.fired.includes('internal_words')) {
+    reply = holdingReply('ai_failed', input);
+    handoff = { needed: true, reason: 'not_resolved', urgency: handoff.urgency, note: handoff.note };
+    checks.push('internal_words_replaced_with_holding_line');
+  } else if (!reply && !(isClosingMessage(burstText) && !handoff.needed)) {
+    reply = holdingReply(handoff.needed ? 'asked_for_person' : 'ai_failed', input);
+    checks.push('empty_replaced_with_holding_line');
+  }
+
+  // Type: a record or staff type is final; the AI may only fill in an unknown or weaker one.
+  let contactType: DraftResult['contactType'] = { proposed: output?.contact_type ?? null, confidence: output?.contact_type_confidence ?? null, accepted: false, why: 'no output' };
+  if (output) {
+    const proposed = output.contact_type;
+    if (input.card.typeSource === 'record' || input.card.typeSource === 'staff') {
+      contactType = { ...contactType, why: 'card type is final' };
+      if (proposed !== input.card.type) checks.push('type_ignored');
+    } else if (proposed === 'unknown' || proposed === 'staff') {
+      contactType = { ...contactType, why: proposed === 'staff' ? 'only staff can mark staff' : 'unknown' };
+    } else if (output.contact_type_confidence < 0.8) {
+      contactType = { ...contactType, why: 'confidence below 0.8' };
+    } else {
+      contactType = { ...contactType, accepted: true, why: 'accepted' };
+    }
+  }
+
+  const cardFacts = {
+    name: (input.card.fields.name as string) || null,
+    trade: (input.card.fields.trade as string) || null,
+    companyName: (input.card.fields.company_name as string) || null,
+    hasEmployerRecord: input.card.hasEmployerRecord,
+    hasPartnerRecord: input.card.hasPartnerRecord,
+    jobsAvailable: input.jobs.length > 0,
+  };
+  if (output) {
+    const typeAfter = contactType.accepted ? contactType.proposed : input.card.type;
+    const added = impliedActions(output, typeAfter, cardFacts);
+    if (added.length) {
+      output.actions = [...output.actions, ...added];
+      for (const a of added) checks.push(`action_added:${a}`);
+    }
+  }
+  const actions = output ? checkActions(output, cardFacts) : [];
+  for (const a of actions) if (a.status === 'skipped') checks.push(`action_skipped:${a.action}`);
+
+  // Agency rule (section 14): once the agency is saved, the partnerships team takes over.
+  if (!handoff.needed && actions.some((a) => a.action === 'save_agency_lead' && a.status === 'ok')) {
+    handoff = { needed: true, reason: 'agency_partnership', urgency: 'normal', note: handoff.note || 'Agency details collected; partnerships team to reply.' };
+    checks.push('agency_handoff_added');
+  }
+
+  // Handed over while the office is closed: tell the customer when it opens.
+  const closedNote = handoff.needed ? officeOpensNote(input.language, input.office) : null;
+  if (closedNote && reply && !reply.includes(closedNote) && !OPENING_MENTIONED.test(reply)) {
+    reply = `${reply}\n\n${closedNote}`;
+    checks.push('closed_note_added');
+  }
+
+  return {
+    ok: Boolean(output),
+    output,
+    reply,
+    buttons: check?.buttons ?? [],
+    handoff,
+    contactType,
+    actions,
+    checks,
+    attempts,
+    model: usedModel,
+    fallbackUsed,
+    usage,
+    costUsd: costKnown ? Number(cost.toFixed(6)) : null,
+    latencyMs: Date.now() - started,
+    error,
+    promptVersion: PROMPT_VERSION,
+    moduleId: input.moduleId,
+    factKeys: input.facts.map((f) => `${f.key}:${f.status}`),
+  };
+}

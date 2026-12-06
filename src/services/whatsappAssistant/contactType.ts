@@ -31,7 +31,8 @@ const EMPLOYER_SIGNALS: RegExp[] = [
   new RegExp(`\\b(we|i|our company|our client)\\s+(need|needs|require|requires|want|are looking for|am looking for|are hiring|have a requirement for|have requirement for)\\s+(\\d{1,4}\\s+)?([a-z]+\\s+){0,3}(${TRADES})\\b`, 'i'),
   new RegExp(`\\b(requirement|demand|vacancy|vacancies)\\s+(of|for)\\s+\\d{1,4}\\s+([a-z]+\\s+){0,2}(${TRADES})\\b`, 'i'),
   /\bmanpower\s+(requirement|supply|demand)\b/i,
-  new RegExp(`\\b(hamein|humein|hamain|mujhe|muje)\\s+\\d{1,4}\\s+([a-z]+\\s+){0,2}(${TRADES})\\s+(chahiye|chahye|chaiye|chahiyen|chahiye hain)`, 'i'),
+  // "humein 10 cleaners chahiye", "humein dubai ke liye 10 cleaners chahiye"
+  new RegExp(`\\b(hamein|humein|hamain|mujhe|muje)\\s+([a-z]+\\s+){0,4}\\d{1,4}\\s+([a-z]+\\s+){0,2}(${TRADES})\\s+(chahiye|chahye|chaiye|chahiyen|chahiye hain)`, 'i'),
 ];
 
 const AGENCY_SIGNALS: RegExp[] = [

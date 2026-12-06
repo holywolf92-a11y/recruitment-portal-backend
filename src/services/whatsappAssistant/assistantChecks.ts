@@ -155,6 +155,16 @@ export function checkActions(output: AssistantOutput, card: CardFacts): ActionRe
   });
 }
 
+/**
+ * The reply describes itself as an AI / bot / virtual assistant. Job titles such as "Office
+ * Assistant" must not match, and Roman Urdu "bot" means "very", so bare "bot"/"assistant" are not used.
+ */
+export const SELF_AI_RE = /\b(AI|A\.I\.)\b|\b(chat ?bot|robot|virtual assistant|digital assistant)\b|artificial intelligence|\b(assistant|assistent|bot) hoon\b|اے آئی|روبوٹ|ورچوئل|اسسٹنٹ ہوں|مساعد/i;
+/** The customer asks whether they are talking to a person or a machine. */
+export const ASKED_BOT_RE = /\b(bot|robot|AI|computer|machine|automatic|auto ?reply|real person|human|insaan|insan|asli|zinda|banda ho|banda hai|aadmi)\b|روبوٹ|انسان|کمپیوٹر/i;
+/** The reply says staff will step in, talk, call or reply. */
+export const TEAM_WILL_TALK_RE = /\b(team|staff|officer|colleague)\b[^.\n]{0,40}\b(step in|will (call|contact|reply|respond|talk|get back)|baat kar(e|en|ein)?ge|rabta kar(e|en|ein)?ge|call kar(e|en|ein)?ge|jawab de(n|in)?ge|madad kar sakti hai|madad ke liye (available|dastiyab))/i;
+
 // ── All checks for one draft ─────────────────────────────────────────────────
 
 export interface CheckInput {
@@ -213,6 +223,18 @@ export function checkDraft(input: CheckInput): CheckResult {
   if (internal.length) {
     fired.push('internal_words');
     regenerate.push(`The reply contains internal words (${internal.join(', ')}). Write it as a normal WhatsApp message without them.`);
+  }
+
+  // Owner, 7 Dec 2026: she is Ayesha; no "AI assistant" line and no "the team can step in".
+  // Only when the customer sincerely asks "bot or human?" may she say she is a virtual assistant.
+  const askedWhatSheIs = ASKED_BOT_RE.test(input.burstText);
+  if (!askedWhatSheIs && SELF_AI_RE.test(reply)) {
+    fired.push('ai_self_mention');
+    regenerate.push('Do not call yourself an AI, a bot or an assistant. You are Ayesha from Falisha Manpower Enterprises.');
+  }
+  if (TEAM_WILL_TALK_RE.test(reply)) {
+    fired.push('team_will_talk');
+    regenerate.push('Do not say that a team member will step in, talk to, call or reply to them. If you handed over, only say you have passed it on to the office.');
   }
 
   const links = stripDisallowedLinksAndNumbers(reply, input.factsText);

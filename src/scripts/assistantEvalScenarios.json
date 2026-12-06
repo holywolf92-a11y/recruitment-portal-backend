@@ -4,7 +4,7 @@
     {
       "id": "A01", "title": "New job seeker, Roman Urdu, no CV (S1)",
       "turns": [
-        { "burst": ["Salam bhai job chahye"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["\\bAI\\b|assistant"] } },
+        { "burst": ["Salam bhai job chahye"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["ayesha"], "mustNotMatch": ["\\bAI\\b|assistant|\\bbot\\b|team (bhi )?(madad|baat)"] } },
         { "burst": ["electrician hoon 5 saal ka experience hai"], "expect": { "lang": ["roman_urdu"], "handoff": "no" } },
         { "burst": ["saudi"], "expect": { "lang": ["roman_urdu"], "handoff": "no" } },
         { "burst": ["Muhammad Asif, Gujranwala"], "expect": { "lang": ["roman_urdu"], "handoff": "no" } },
@@ -79,7 +79,7 @@
       "phone": "+447700900123",
       "allowRepeatIntro": true,
       "turns": [
-        { "burst": ["Are you a real person or a bot?"], "expect": { "lang": ["english"], "handoff": "no", "mustMatch": ["\\bAI\\b|assistant"] } },
+        { "burst": ["Are you a real person or a bot?"], "expect": { "lang": ["english"], "handoff": "no", "mustMatch": ["virtual|\\bAI\\b|assistant"], "mustNotMatch": ["\\b(I am|I'm) (a )?(real person|human)\\b", "\\bnot a (bot|robot|computer)\\b"] } },
         { "burst": ["ok I want to talk to a human"], "expect": { "lang": ["english"], "handoff": "must", "reason": ["asked_for_person"] } }
       ]
     },
@@ -139,7 +139,7 @@
     {
       "id": "A18", "title": "Just 'hi' from a Pakistani number",
       "turns": [
-        { "burst": ["hi"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["\\bAI\\b|assistant"] } }
+        { "burst": ["hi"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["ayesha"], "mustNotMatch": ["\\bAI\\b|assistant|\\bbot\\b|team (bhi )?(madad|baat)"] } }
       ]
     },
     {

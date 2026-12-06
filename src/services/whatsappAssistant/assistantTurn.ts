@@ -401,6 +401,17 @@ export async function runAssistantLiveTurn(params: LiveTurnParams): Promise<{ st
     }
   }
 
+  // No more button menus in live mode: drop any half-finished menu form, so the old bot's
+  // button reminders never fire for this chat.
+  if (!sendError) {
+    const { error: flowError } = await db
+      .from('whatsapp_conversations')
+      .update({ bot_flow: null, bot_step: null, bot_data: {} })
+      .eq('id', params.conversationId)
+      .not('bot_flow', 'is', null);
+    if (flowError) logger.warn('Assistant: could not clear the old menu state (non-fatal)', { err: flowError.message });
+  }
+
   let outcomes: ActionOutcome[] = [];
   if (!sendError && draft.output) {
     outcomes = await runAssistantActions(draft.actions, {

@@ -6,6 +6,7 @@
  * on the job category); employers → Raja Abid's direct line, everyone else → this chat.
  */
 import { officeStatus, type OfficeStatus, type ReplyLanguage } from './language';
+import { assistantMode } from './assistantMode';
 
 export const EMPLOYER_CONTACT_PHONE = '+92 330 333 3335';
 export const EMPLOYER_CONTACT_NAME = 'Raja Abid';
@@ -110,6 +111,33 @@ const HANDOFF: Record<HandoffReason, Record<Lang3, string>> = {
   },
 };
 
+/**
+ * Live assistant mode (owner, 7 Dec 2026): staff rarely reply, so never say that someone will
+ * reply or talk to them; only that it was passed on to the office.
+ */
+const HANDOFF_LIVE: Record<HandoffReason, Record<Lang3, string>> = {
+  asked_for_person: {
+    roman_urdu: 'Ji zaroor. Maine aapki baat Falisha office tak pohancha di hai. Is dauran agar aap kuch poochna chahein to main yahin hoon.',
+    english: "Of course. I've passed your message on to the Falisha office. In the meantime, I'm here if you'd like to ask anything.",
+    urdu: 'جی ضرور۔ میں نے آپ کی بات فلیشا آفس تک پہنچا دی ہے۔ اس دوران اگر آپ کچھ پوچھنا چاہیں تو میں یہیں ہوں۔',
+  },
+  fees: {
+    roman_urdu: 'Fees job ki category par depend karti hai, is liye sahi amount office hi confirm karta hai. Maine aapka sawal office tak pohancha diya hai.',
+    english: "Fees depend on the job category, so only the office can confirm the exact amount. I've passed your question on to the office.",
+    urdu: 'فیس جاب کی کیٹیگری پر منحصر ہے، اس لیے صحیح رقم آفس ہی کنفرم کرتا ہے۔ میں نے آپ کا سوال آفس تک پہنچا دیا ہے۔',
+  },
+  employer_commercial: {
+    roman_urdu: `Hamare charges job category aur aapki requirement par depend karte hain. Sahi terms ke liye aap ${EMPLOYER_CONTACT_NAME} sahib se seedha ${EMPLOYER_CONTACT_PHONE} par baat kar sakte hain.`,
+    english: `Our charges depend on the job category and your requirement. For exact terms, please call ${EMPLOYER_CONTACT_NAME} directly on ${EMPLOYER_CONTACT_PHONE}.`,
+    urdu: `ہمارے چارجز جاب کیٹیگری اور آپ کی ضرورت پر منحصر ہیں۔ صحیح شرائط کے لیے آپ ${EMPLOYER_CONTACT_NAME} صاحب سے براہ راست ${EMPLOYER_CONTACT_PHONE} پر بات کر سکتے ہیں۔`,
+  },
+  ai_failed: {
+    roman_urdu: 'Maazrat, is waqt main aapke sawal ka jawab nahi de pa rahi. Maine ise office tak pohancha diya hai.',
+    english: "Sorry, I can't answer your question right now. I've passed it on to the office.",
+    urdu: 'معذرت، اس وقت میں آپ کے سوال کا جواب نہیں دے پا رہی۔ میں نے اسے آفس تک پہنچا دیا ہے۔',
+  },
+};
+
 const CLOSED_NOTE: Record<Lang3, Record<'today' | 'tomorrow' | 'monday', string>> = {
   roman_urdu: {
     today: 'Abhi office band hai — team aaj subah 9 baje ke baad jawab degi. (Office: Monday se Saturday, subah 9 se shaam 6 baje tak)',
@@ -146,11 +174,7 @@ const OPENS_NOTE: Record<Lang3, Record<'today' | 'tomorrow' | 'monday', string>>
   },
 };
 
-const PASSED_ON: Record<Lang3, string> = {
-  roman_urdu: 'Ji zaroor. Maine aapki baat Falisha team tak pohancha di hai. Is dauran agar aap kuch poochna chahein to main yahin hoon.',
-  english: "Of course. I've passed your message to the Falisha team. In the meantime, I'm here if you'd like to ask anything.",
-  urdu: 'جی ضرور۔ میں نے آپ کی بات فلیشا ٹیم تک پہنچا دی ہے۔ اس دوران اگر آپ کچھ پوچھنا چاہیں تو میں یہیں ہوں۔',
-};
+const PASSED_ON: Record<Lang3, string> = HANDOFF_LIVE.asked_for_person;
 
 /**
  * Live assistant mode: "asked for a person" without promising that or when the team replies
@@ -171,9 +195,16 @@ export function officeClosedNote(lang: ReplyLanguage, status: OfficeStatus = off
   return status.open || !status.next ? null : CLOSED_NOTE[lang3(lang)][status.next];
 }
 
-/** The customer is always told the team will reply here, plus when, if the office is closed. */
+/**
+ * Hand-off notice, plus the office hours if it is closed. Live assistant mode: "passed on to the
+ * office" only; otherwise (old bot) the team is said to reply here.
+ */
 export function handoffNoticeText(reason: HandoffReason, lang: ReplyLanguage, status: OfficeStatus = officeStatus()): string {
   const l = lang3(lang);
+  if (assistantMode() === 'live') {
+    const opens = status.open || !status.next ? null : OPENS_NOTE[l][status.next];
+    return opens ? `${HANDOFF_LIVE[reason][l]}\n\n${opens}` : HANDOFF_LIVE[reason][l];
+  }
   const main = HANDOFF[reason][l];
   return status.open || !status.next ? main : `${main}\n\n${CLOSED_NOTE[l][status.next]}`;
 }

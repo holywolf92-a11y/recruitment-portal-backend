@@ -7,6 +7,9 @@
  */
 import assert from 'node:assert/strict';
 import {
+  ASKED_BOT_RE,
+  SELF_AI_RE,
+  TEAM_WILL_TALK_RE,
   checkActions,
   checkDraft,
   impliedActions,
@@ -20,7 +23,7 @@ import { alreadySentIn, buildContextBlock, messageForModel, routeModule, type Co
 import { cardFromRecords } from '../services/whatsappAssistant/assistantTurn';
 import { assistantMode } from '../services/whatsappAssistant/assistantMode';
 import { actionHelpers } from '../services/whatsappAssistant/assistantActions';
-import { officeOpensNote, passedOnNoticeText } from '../services/whatsappAssistant/messages';
+import { handoffNoticeText, officeOpensNote, passedOnNoticeText } from '../services/whatsappAssistant/messages';
 import { BUILT_IN_FACTS, factsForMode, factsText } from '../services/whatsappAssistant/knowledge';
 import { contactTypeSignal } from '../services/whatsappAssistant/contactType';
 import { detectLanguage, pickReplyLanguage } from '../services/whatsappAssistant/language';
@@ -365,6 +368,42 @@ test('actions: only empty fields are filled; roles become text', () => {
   assert.deepEqual(rolesText({ roles: [{ trade: 'Driver', quantity: 10 }, { trade: 'Cleaner', quantity: 5 }] } as any), { professions: '10 Driver, 5 Cleaner', quantity: '15' });
   assert.deepEqual(rolesText({ roles: [{ trade: 'Mason', quantity: null }] } as any), { professions: 'Mason', quantity: null });
   assert.deepEqual(rolesText({ roles: [] } as any), { professions: null, quantity: null });
+});
+
+test('Ayesha: no AI line unless asked; no "the team will talk to you"', () => {
+  assert.ok(SELF_AI_RE.test('Main Falisha Manpower Enterprises ki AI assistant hoon.'));
+  assert.ok(SELF_AI_RE.test("I'm Falisha's virtual assistant."));
+  assert.ok(!SELF_AI_RE.test('Office Assistant aur Assistant Electrician ki jobs hain.'), 'job titles are fine');
+  assert.ok(!SELF_AI_RE.test('Ji bot shukriya, main Ayesha hoon.'), 'Roman Urdu "bot" means "very"');
+  assert.ok(ASKED_BOT_RE.test('Are you a real person or a bot?'));
+  assert.ok(ASKED_BOT_RE.test('aap insaan ho?'));
+  assert.ok(TEAM_WILL_TALK_RE.test('Zaroorat par team bhi madad kar sakti hai.'));
+  assert.ok(TEAM_WILL_TALK_RE.test('The team will reply to you here.'));
+  assert.ok(!TEAM_WILL_TALK_RE.test("I've passed your message on to the Falisha office."));
+
+  const base = { targetLanguage: 'roman_urdu' as const, allowedMoneyText: '', factsText: FACTS, factLabels: [], alreadySent: [] };
+  const intro = checkDraft({ ...base, output: output({ reply: 'Walaikum assalam ji, main Falisha ki AI assistant hoon. Aapko kya chahiye?' }), burstText: 'salam' });
+  assert.ok(intro.fired.includes('ai_self_mention') && intro.regenerate.length > 0);
+  const asked = checkDraft({ ...base, targetLanguage: 'english', output: output({ reply: "I'm Ayesha, Falisha's virtual assistant. How can I help?" }), burstText: 'are you a bot?' });
+  assert.ok(!asked.fired.includes('ai_self_mention'), 'allowed when the customer asks');
+  const named = checkDraft({ ...base, output: output({ reply: 'Walaikum assalam ji, main Ayesha, Falisha Manpower Enterprises se. Aapko kya chahiye?' }), burstText: 'salam' });
+  assert.ok(!named.fired.includes('ai_self_mention') && !named.fired.includes('team_will_talk'));
+});
+
+test('live hand-off notices never say someone will reply', () => {
+  const before = process.env.WHATSAPP_ASSISTANT_MODE;
+  try {
+    process.env.WHATSAPP_ASSISTANT_MODE = 'live';
+    for (const reason of ['asked_for_person', 'fees', 'employer_commercial', 'ai_failed'] as const) {
+      for (const lang of ['roman_urdu', 'english', 'urdu'] as const) {
+        const text = handoffNoticeText(reason, lang, { open: false, next: 'monday' });
+        assert.doesNotMatch(text, /will reply|reply to you|jawab de(n|in)?ge|jawab degi|جواب دیں گے|جواب دے گی/i, `${reason}/${lang}`);
+      }
+    }
+  } finally {
+    if (before === undefined) delete process.env.WHATSAPP_ASSISTANT_MODE;
+    else process.env.WHATSAPP_ASSISTANT_MODE = before;
+  }
 });
 
 // ── Report ───────────────────────────────────────────────────────────────────

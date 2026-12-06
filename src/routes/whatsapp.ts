@@ -20,6 +20,7 @@ import { whatsappMediaQueue } from '../config/queue';
 import { handleBotMessageFrom, BotIncoming } from '../services/whatsappBotService';
 import { notifyStaffOfInboundWhatsApp } from '../services/staffPushService';
 import { scheduleWhatsAppTurn } from '../services/whatsappAssistant/turnService';
+import { assistantMode } from '../services/whatsappAssistant/assistantMode';
 
 /** Extract interactive button/list selection from the raw webhook payload. */
 function extractInteractiveData(body: any): { id: string; title: string } {
@@ -540,8 +541,11 @@ router.post(
     // ── WhatsApp Bot intercept (text, interactive buttons/lists, and media in active flows) ──
     // Called BEFORE the AI reply so the bot can handle any message type.
     // Returns true → skip AI reply entirely.
+    // Live assistant: no button menus at all (owner, 7 Dec 2026). Ayesha answers every message,
+    // including taps on menu buttons sent before the switch.
+    const assistantLive = assistantMode() === 'live';
     let botHandledMessage = false;
-    if (effectiveFrom && conversationForReply?.reply_mode === 'ai') {
+    if (effectiveFrom && conversationForReply?.reply_mode === 'ai' && !assistantLive) {
       const { id: interactiveId, title: interactiveTitle } = extractInteractiveData(req.body);
       const rawText = messageData.type === 'interactive'
         ? interactiveTitle
@@ -591,6 +595,7 @@ router.post(
     // the rest of a burst, then answers everything at once (files get an acknowledgement).
     // Nothing slow happens here any more, so Meta gets its 200 straight away.
     const REPLYABLE_TYPES = new Set(['text', 'document', 'image', 'audio', 'voice', 'video']);
+    if (assistantLive) ['interactive', 'button', 'unsupported'].forEach((t) => REPLYABLE_TYPES.add(t));
     const isReplyable = REPLYABLE_TYPES.has(String(messageData.type || '')) && (messageData.type !== 'text' || !!String(messageData.text || '').trim());
     if (
       !botHandledMessage &&

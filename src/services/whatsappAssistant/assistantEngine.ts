@@ -190,13 +190,13 @@ export interface ContextInput {
   office: OfficeStatus;
 }
 
-/** An assistant message that already said it is Falisha's AI assistant. */
-const INTRO_RE = /\bAI\b[^.\n]{0,25}(assistant|assistent)|AI اسسٹنٹ|اے آئی|مساعد/i;
+/** An assistant message that already introduced itself (as Ayesha, or the old "AI assistant" line). */
+const INTRO_RE = /\bAyesha\b|\bAisha\b|عائشہ|عائشة|\bAI\b[^.\n]{0,25}(assistant|assistent)|AI اسسٹنٹ|اے آئی|مساعد/i;
 
 export function buildContextBlock(input: ContextInput & { introduced?: boolean }): string {
   return [
     `# REPLY LANGUAGE: ${input.language} (detected from the customer's latest message; use it)`,
-    `# INTRODUCED: ${input.introduced ? 'yes, you already said in this chat that you are the AI assistant; do not say it again unless asked' : 'not yet in this chat'}`,
+    `# INTRODUCED: ${input.introduced ? 'yes, you already introduced yourself in this chat; do not do it again' : 'not yet in this chat'}`,
     `# ALREADY SENT IN THIS CHAT: ${input.alreadySent.length ? input.alreadySent.join(' ') : 'nothing yet'} (do not send these again unless asked)`,
     `# OFFICE NOW: ${officeNowLine(input.office)}`,
     '',

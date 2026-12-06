@@ -1,5 +1,5 @@
 /**
- * WhatsApp Bot Engine — Falisha Manpower
+ * WhatsApp Bot Engine — Falisha Manpower Enterprises
  *
  * Flows:
  *   A. candidate_intake  — Looking for a Job
@@ -339,7 +339,7 @@ async function promptStep(
 
 function buildSocialLinksMessage(): string {
   return [
-    '🌐 *Stay connected with Falisha Manpower:*',
+    '🌐 *Stay connected with Falisha Manpower Enterprises:*',
     '',
     `💼 LinkedIn: ${SOCIAL_LINKS.linkedin}`,
     `📘 Facebook: ${SOCIAL_LINKS.facebook}`,
@@ -364,17 +364,17 @@ async function sendPortalEntryLink(
   const labels: Record<typeof audience, { title: string; intro: string; button: string }> = {
     candidate: {
       title: 'Job Seeker Portal',
-      intro: 'Submit your CV or details to complete your Falisha candidate intake and get your profile link right away.',
+      intro: 'Submit your CV or details to complete your Falisha Manpower Enterprises candidate intake and get your profile link right away.',
       button: 'Submit CV or Details',
     },
     employer: {
       title: 'Employer Portal',
-      intro: 'Browse talent and hire manpower. Open your Falisha employer intake and receive dashboard access with login credentials.',
+      intro: 'Browse talent and hire manpower. Open your Falisha Manpower Enterprises employer intake and receive dashboard access with login credentials.',
       button: 'Hire Manpower',
     },
     partner: {
       title: 'Partner Portal',
-      intro: 'Register as a Falisha partner and receive your portal credentials.',
+      intro: 'Register as a Falisha Manpower Enterprises partner and receive your portal credentials.',
       button: 'Partner Portal',
     },
   };
@@ -422,7 +422,7 @@ async function sendPortalEntryLink(
       { id: 'talk_human', title: 'Talk to Human' },
     ],
     ['main_menu', 'talk_human'],
-    'Falisha',
+    'Falisha Manpower Enterprises',
   );
   await resetBotState(to);
 }
@@ -487,14 +487,14 @@ async function showMainMenu(
   }
 
   const body = [
-    'Welcome to Falisha Enterprises 🌍',
+    'Welcome to Falisha Manpower Enterprises 🌍',
     '',
     'Please choose from the menu below:',
     '',
     'You can type *menu* anytime to return here.',
   ].join('\n');
 
-  await ix(phoneNumberId, accessToken, to, convId, body, MAIN_MENU_BUTTONS, 'Falisha');
+  await ix(phoneNumberId, accessToken, to, convId, body, MAIN_MENU_BUTTONS, 'Falisha Manpower Enterprises');
   await patchBotData(to, {
     last_main_menu_at: new Date().toISOString(),
     expected_interactive_ids: MAIN_MENU_BUTTONS.map((button) => button.id),
@@ -561,7 +561,7 @@ async function switchToHuman(
 
   await tx(
     phoneNumberId, accessToken, to, convId,
-    'Dear Valued Customer,\n\nFor any information or assistance, please feel free to contact us:\n\n📞 0300-5547806\n📞 0300-5787762\n📞 051-4927145-6\n📧 cv@falishamanpower.com\n\n📍 Office No. 10, 11 & 12, 1st Floor, Umer Farooq Plaza, Murree Road, Chandni Chowk, Rawalpindi, Pakistan\nNear Mezan Bank\nLocation link\nhttps://maps.app.goo.gl/bA7XTJzFKaRb9BgB8?g_st=ig\n\nWe are always here to assist you.\n\nBest regards,\nFalisha Jobs Team',
+    'Dear Valued Customer,\n\nFor any information or assistance, please feel free to contact us:\n\n📞 0300-5547806\n📞 0300-5787762\n📞 051-4927145-6\n📧 cv@falishamanpower.com\n\n📍 Office No. 10, 11 & 12, 1st Floor, Umer Farooq Plaza, Murree Road, Chandni Chowk, Rawalpindi, Pakistan\nNear Mezan Bank\nLocation link\nhttps://maps.app.goo.gl/bA7XTJzFKaRb9BgB8?g_st=ig\n\nWe are always here to assist you.\n\nBest regards,\nFalisha Manpower Enterprises Team',
   );
 }
 
@@ -772,7 +772,7 @@ async function finalizeCandidateFlow(
       { id: 'talk_human', title: 'Talk to Human' },
     ],
     ['main_menu', 'talk_human'],
-    'Falisha',
+    'Falisha Manpower Enterprises',
   );
   await resetBotState(state.phoneNumber);
 }
@@ -973,7 +973,7 @@ async function finalizeEmployerFlow(
       { id: 'talk_human', title: 'Talk to Human' },
     ],
     ['main_menu', 'talk_human'],
-    'Falisha',
+    'Falisha Manpower Enterprises',
   );
   await resetBotState(state.phoneNumber);
 }
@@ -1159,7 +1159,7 @@ async function finalizePartnerFlow(
       { id: 'talk_human', title: 'Talk to Human' },
     ],
     ['main_menu', 'talk_human'],
-    'Falisha',
+    'Falisha Manpower Enterprises',
   );
   await resetBotState(state.phoneNumber);
 }
@@ -1268,7 +1268,7 @@ async function handleSocialFlow(
   const { phoneNumber, conversationId: convId } = state;
 
   const links: string[] = [
-    '📣 *Follow Falisha Manpower for daily job updates:*',
+    '📣 *Follow Falisha Manpower Enterprises for daily job updates:*',
     '',
     `💼 LinkedIn:\n${SOCIAL_LINKS.linkedin}`,
     `👍 Facebook:\n${SOCIAL_LINKS.facebook}`,

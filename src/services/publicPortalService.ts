@@ -74,7 +74,7 @@ function buildSocialLinks() {
 function buildSocialLinksMessage(): string {
   const links = buildSocialLinks();
   const lines = [
-    '🌐 *Stay connected with Falisha Manpower:*',
+    '🌐 *Stay connected with Falisha Manpower Enterprises:*',
     '',
     `💼 LinkedIn: ${links.linkedin}`,
     `📘 Facebook: ${links.facebook}`,
@@ -223,7 +223,7 @@ export async function submitCandidatePublicIntake(input: CandidatePublicIntakeIn
 
   // Immediate: confirmation + profile link only
   const whatsappNotified = await sendWhatsAppLines(input.phone, [
-    `✅ *Thank you, ${input.fullName.split(' ')[0]}!* Your application has been received by *Falisha Manpower*.`,
+    `✅ *Thank you, ${input.fullName.split(' ')[0]}!* Your application has been received by *Falisha Manpower Enterprises*.`,
     onboardingLink ? `🔗 Complete your profile here:\n${onboardingLink}` : '',
   ]).catch(() => false);
 

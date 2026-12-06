@@ -467,7 +467,7 @@ function buildCvReceivedWhatsAppText(params: {
     : `If any documents are missing, our team will contact you.`;
   const linkedinLine = 'For further updates, please follow us on LinkedIn:\nhttps://www.linkedin.com/company/111465919/admin/analytics/followers/?invite=true';
 
-  return `${greeting},\n\nFalisha Manpower: We have received your CV.\n${emailLine}\n\n${linkedinLine}\n\nThank you.`;
+  return `${greeting},\n\nFalisha Manpower Enterprises: We have received your CV.\n${emailLine}\n\n${linkedinLine}\n\nThank you.`;
 }
 
 // Helper to parse and validate dates from various formats
@@ -1116,7 +1116,7 @@ export function startCvParserWorker() {
 
       // Body text to store in whatsapp_messages for visibility in inbox UI
       const recordBody = useTemplate
-        ? `[Template: ${templateName}]\n\nAssalam o Alaikum ${candidateName},\n\nThank you for submitting your CV (Ref: ${candidateCode}).\n\nTo complete your application, we still need:\n${bulletList}\n\nPlease reply or send them to our WhatsApp at your earliest convenience.\n\n— Falisha Manpower Team`
+        ? `[Template: ${templateName}]\n\nAssalam o Alaikum ${candidateName},\n\nThank you for submitting your CV (Ref: ${candidateCode}).\n\nTo complete your application, we still need:\n${bulletList}\n\nPlease reply or send them to our WhatsApp at your earliest convenience.\n\n— Falisha Manpower Enterprises Team`
         : fallbackText;
 
       try {

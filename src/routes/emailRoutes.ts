@@ -368,8 +368,8 @@ emailRouter.post('/test-email', async (req: Request, res: Response) => {
     })();
 
     const to = parsedBody.to || (req.query.to as string | undefined);
-    const subject = parsedBody.subject || 'Falisha Manpower test email';
-    const message = parsedBody.message || 'This is a test email from Falisha Manpower (cv@falishamanpower.com).';
+    const subject = parsedBody.subject || 'Falisha Manpower Enterprises test email';
+    const message = parsedBody.message || 'This is a test email from Falisha Manpower Enterprises (cv@falishamanpower.com).';
 
     if (!to) {
       return res.status(400).json({ error: 'Please provide a recipient email via body.to or query ?to=' });

@@ -10,7 +10,12 @@ const logger = createLogger('WhatsAppAIService');
 const FRONTEND_URL = resolveFrontendUrl(process.env.FRONTEND_URL || process.env.PUBLIC_FRONTEND_URL || undefined);
 const JOBS_URL = process.env.WHATSAPP_BOT_JOBS_URL || PUBLIC_JOBS_URL;
 const SUPPORT_EMAIL = 'cv@falishamanpower.com';
-const SUPPORT_PHONE = '+923303333335';
+// Employers get Raja Abid's direct line; everyone else the business WhatsApp (API) number.
+const EMPLOYER_SUPPORT_PHONE = '+923303333335';
+const SUPPORT_WHATSAPP = '+923300491387';
+function supportPhoneLine(role: AIUserRole): string {
+  return role === 'employer' ? `Phone: ${EMPLOYER_SUPPORT_PHONE}` : `WhatsApp: ${SUPPORT_WHATSAPP}`;
+}
 
 export type AIUserRole = 'candidate' | 'employer' | 'partner' | null;
 
@@ -51,7 +56,7 @@ function normalizeText(value: string): string {
 
 function buildSocialLinksReply(): string {
   return [
-    '🌐 *Stay connected with Falisha Manpower:*',
+    '🌐 *Stay connected with Falisha Manpower Enterprises:*',
     '',
     `💼 LinkedIn: ${SOCIAL_LINKS.linkedin}`,
     `📘 Facebook: ${SOCIAL_LINKS.facebook}`,
@@ -112,9 +117,9 @@ function buildProfileContextClarification(intentId: WhatsAppIntentId, personCtx:
 function buildUnsupportedFactReply(intentId: WhatsAppIntentId, personCtx: PersonContext, supportLevel: KnowledgeSupportLevel): string {
   if (intentId === 'office_contact') {
     return [
-      'I can confirm these verified Falisha contact details:',
+      'I can confirm these verified Falisha Manpower Enterprises contact details:',
       `Email: ${SUPPORT_EMAIL}`,
-      `Phone: ${SUPPORT_PHONE}`,
+      supportPhoneLine(personCtx.role),
       'I cannot verify an office address or business hours from the current verified data.',
     ].join('\n');
   }
@@ -124,18 +129,18 @@ function buildUnsupportedFactReply(intentId: WhatsAppIntentId, personCtx: Person
   }
 
   if (personCtx.role === 'candidate') {
-    return `I can only confirm candidate details from your profile or verified Falisha data. I cannot verify that specific point from the current ${supportLevel} support available.`;
+    return `I can only confirm candidate details from your profile or verified Falisha Manpower Enterprises data. I cannot verify that specific point from the current ${supportLevel} support available.`;
   }
 
   if (personCtx.role === 'employer') {
-    return `I can only confirm employer details from your account or verified Falisha data. I cannot verify that specific point from the current ${supportLevel} support available.`;
+    return `I can only confirm employer details from your account or verified Falisha Manpower Enterprises data. I cannot verify that specific point from the current ${supportLevel} support available.`;
   }
 
   if (personCtx.role === 'partner') {
-    return `I can only confirm partner details from your account or verified Falisha data. I cannot verify that specific point from the current ${supportLevel} support available.`;
+    return `I can only confirm partner details from your account or verified Falisha Manpower Enterprises data. I cannot verify that specific point from the current ${supportLevel} support available.`;
   }
 
-  return 'I can only answer from verified Falisha knowledge or your account record. I cannot verify that specific detail from the current data.';
+  return 'I can only answer from verified Falisha Manpower Enterprises knowledge or your account record. I cannot verify that specific detail from the current data.';
 }
 
 function asksForUnsupportedCompensationDetail(text: string): boolean {
@@ -148,7 +153,7 @@ function buildDeterministicReply(intentId: WhatsAppIntentId, context: WhatsAppCo
       return buildSocialLinksReply();
     case 'job_listings':
       return [
-        '💼 *Browse current Falisha jobs here:*',
+        '💼 *Browse current jobs at Falisha Manpower Enterprises:*',
         JOBS_URL,
         '',
         `If you want to apply online, use: ${FRONTEND_URL}/apply/candidate`,
@@ -177,7 +182,7 @@ function buildDeterministicReply(intentId: WhatsAppIntentId, context: WhatsAppCo
     }
     case 'application_links':
       return [
-        '📌 *Falisha application links*',
+        '📌 *Falisha Manpower Enterprises application links*',
         `Job Seeker: ${FRONTEND_URL}/apply/candidate`,
         `Employer: ${FRONTEND_URL}/apply/employer`,
         `Partner: ${FRONTEND_URL}/apply/partner`,
@@ -228,9 +233,9 @@ function buildDeterministicReply(intentId: WhatsAppIntentId, context: WhatsAppCo
       ].join('\n');
     case 'office_contact':
       return [
-        '📞 *Verified Falisha contact details*',
+        '📞 *Verified Falisha Manpower Enterprises contact details*',
         `Email: ${SUPPORT_EMAIL}`,
-        `Phone: ${SUPPORT_PHONE}`,
+        supportPhoneLine(personCtx.role),
         'I cannot verify an office address or business hours from the current verified data.',
       ].join('\n');
     default:
@@ -274,7 +279,7 @@ export function decideWhatsAppReply(context: WhatsAppConversationContext): Whats
 
   if (asksForUnsupportedCompensationDetail(context.text) && intent.id !== 'pricing_quote') {
     return {
-      reply: 'I cannot verify salary or payment details from the current verified data. For exact compensation details, please use the official job posting or speak with the Falisha team directly.',
+      reply: 'I cannot verify salary or payment details from the current verified data. For exact compensation details, please use the official job posting or speak with the Falisha Manpower Enterprises team directly.',
       intentId: intent.id,
       action: 'deterministic',
       shouldSwitchToHuman: false,
@@ -356,7 +361,7 @@ Near Mezan Bank
 We are always here to assist you.
 
 Best regards,
-Falisha Jobs Team`;
+Falisha Manpower Enterprises Team`;
 
 function buildFallbackReply(personCtx: PersonContext): string {
   if (personCtx.role === 'candidate') {
@@ -369,7 +374,7 @@ function buildFallbackReply(personCtx: PersonContext): string {
     return `I can help with your partner application status or dashboard access. If you need further assistance:\n\n${CONTACT_BLOCK}`;
   }
   return [
-    'Welcome to Falisha Manpower.',
+    'Welcome to Falisha Manpower Enterprises.',
     `Job Seeker: ${FRONTEND_URL}/apply/candidate`,
     `Employer: ${FRONTEND_URL}/apply/employer`,
     `Partner: ${FRONTEND_URL}/apply/partner`,
@@ -502,7 +507,7 @@ function buildSystemPrompt(ctx: PersonContext, botFlow?: string | null, knowledg
   const nameRef = firstName ? `Their name is ${ctx.name}.` : '';
   const globalPolicy = `
 # Identity
-You are Falisha Manpower's WhatsApp customer support assistant.
+You are Falisha Manpower Enterprises' WhatsApp customer support assistant.
 
 # Response policy
 - Answer the user's exact question first.
@@ -542,7 +547,7 @@ Near Mezan Bank
 We are always here to assist you.
 
 Best regards,
-Falisha Jobs Team
+Falisha Manpower Enterprises Team
 
 # Style
 - Sound like an experienced support agent at an international recruitment company.
@@ -570,7 +575,7 @@ Falisha Jobs Team
 
     return `${globalPolicy}${knowledgeBlock}
 
-  You are a professional recruitment assistant at Falisha Enterprises, Pakistan's #1 overseas recruitment company.
+  You are a professional recruitment assistant at Falisha Manpower Enterprises, Pakistan's #1 overseas recruitment company.
 ${nameRef}
 You are speaking with a JOB SEEKER. Use their profile data below to give personalised, accurate answers.
 
@@ -603,7 +608,7 @@ Rules:
 
     return `${globalPolicy}${knowledgeBlock}
 
-  You are a senior recruitment consultant at Falisha Enterprises, Pakistan's #1 overseas recruitment company.
+  You are a senior recruitment consultant at Falisha Manpower Enterprises, Pakistan's #1 overseas recruitment company.
 ${nameRef}
 You are speaking with an EMPLOYER. Use their account data below to give personalised answers.
 
@@ -634,7 +639,7 @@ Rules:
 
     return `${globalPolicy}${knowledgeBlock}
 
-  You are a partnership manager at Falisha Enterprises, Pakistan's #1 overseas recruitment company.
+  You are a partnership manager at Falisha Manpower Enterprises, Pakistan's #1 overseas recruitment company.
 ${nameRef}
 You are speaking with a PARTNER AGENT. Use their account data below to give personalised answers.
 
@@ -658,7 +663,7 @@ Rules:
   // ── Unknown / first contact ─────────────────────────────────────────────────
   return `${globalPolicy}${knowledgeBlock}
 
-You are a professional recruitment assistant at Falisha Enterprises, Pakistan's #1 overseas recruitment company.
+You are a professional recruitment assistant at Falisha Manpower Enterprises, Pakistan's #1 overseas recruitment company.
 You are speaking with a new contact. We don't have their profile on record yet.
 
 Your responsibilities:

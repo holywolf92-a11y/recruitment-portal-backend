@@ -1,7 +1,18 @@
 import { Router, Request, Response } from 'express';
 import { supabaseAdminClient } from '../config/database';
+import { authenticate } from '../middleware/auth';
+import { employerOwnsJob, employerOwnsRecommendation, requireStaffExcept } from '../middleware/access';
 
 const router = Router();
+
+// Every route needs a login. Staff may use all of them; the employer portal may read the
+// recommendations for its own job requests and set its own review status on them.
+router.use(authenticate);
+router.use(requireStaffExcept([
+  { method: 'GET', path: /^\/pool-count\/([^/]+)$/, roles: ['employer'], check: (req, m) => employerOwnsJob(req.user!, m[1]) },
+  { method: 'GET', path: /^\/job\/([^/]+)$/, roles: ['employer'], check: (req, m) => employerOwnsJob(req.user!, m[1]) },
+  { method: 'PATCH', path: /^\/([^/]+)\/employer-status$/, roles: ['employer'], check: (req, m) => employerOwnsRecommendation(req.user!, m[1]) },
+]));
 
 // ─── Industry-Standard ATS Match Scoring ─────────────────────────────────────
 //

@@ -13,7 +13,7 @@ const LINKEDIN_PAGE_URL = SOCIAL_LINKS.linkedin;
 
 function buildEmail(candidateName: string | null): { subject: string; html: string; text: string } {
   const greeting = candidateName ? `Dear ${candidateName}` : 'Dear Candidate';
-  const subject = 'Thank you for your response — Stay connected with Falisha';
+  const subject = 'Thank you for your response — Stay connected with Falisha Manpower Enterprises';
 
   const html = `<!DOCTYPE html>
 <html>
@@ -31,7 +31,7 @@ function buildEmail(candidateName: string | null): { subject: string; html: stri
         <tr>
           <td style="background:#0a66c2;padding:28px 40px;text-align:center;">
             <h1 style="color:#ffffff;margin:0;font-size:22px;font-weight:700;letter-spacing:0.5px;">
-              Falisha Manpower
+              Falisha Manpower Enterprises
             </h1>
           </td>
         </tr>
@@ -46,7 +46,7 @@ function buildEmail(candidateName: string | null): { subject: string; html: stri
             </p>
             <p style="color:#333333;font-size:16px;line-height:1.7;margin:0 0 24px;">
               To stay up to date with the latest <strong>job openings, placement news, and
-              international opportunities</strong> from Falisha Manpower, we invite you to follow
+              international opportunities</strong> from Falisha Manpower Enterprises, we invite you to follow
               our official LinkedIn company page:
             </p>
 
@@ -79,7 +79,7 @@ function buildEmail(candidateName: string | null): { subject: string; html: stri
         <tr>
           <td style="background:#f9f9f9;padding:20px 40px;border-top:1px solid #e8e8e8;text-align:center;">
             <p style="color:#999999;font-size:12px;margin:0;">
-              Falisha Manpower &bull; cv@falishamanpower.com
+              Falisha Manpower Enterprises &bull; cv@falishamanpower.com
             </p>
           </td>
         </tr>
@@ -95,13 +95,13 @@ function buildEmail(candidateName: string | null): { subject: string; html: stri
     '',
     'Thank you for sending us your information — we have received your reply and your profile is being reviewed by our team.',
     '',
-    'To stay up to date with the latest job openings and opportunities from Falisha Manpower,',
+    'To stay up to date with the latest job openings and opportunities from Falisha Manpower Enterprises,',
     'please follow our official LinkedIn company page for further updates:',
     '',
     LINKEDIN_PAGE_URL,
     '',
     'Thank you.',
-    'Falisha Manpower',
+    'Falisha Manpower Enterprises',
     'cv@falishamanpower.com',
   ].join('\n');
 

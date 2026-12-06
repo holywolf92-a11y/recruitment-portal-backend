@@ -37,48 +37,57 @@ import facebookRoutes from './facebook';
 import adminHeapRoutes from './adminHeap';
 import talentRoutes from './talent';
 import staffPushRoutes from './staffPush';
+import publicProfileRoutes from './publicProfile';
 import { getWorkerStatus } from '../controllers/workerStatusController';
+import { authenticate } from '../middleware/auth';
+import { requireStaff } from '../middleware/access';
 
 const router = Router();
 
+// Staff-only routers. Routers that also serve the candidate/partner/employer portals or
+// public pages (candidates, documents, cv-generator, recommendations, review) guard their
+// own routes; see middleware/access.ts.
+const staffOnly = [authenticate, requireStaff];
+
 router.use('/auth', authRoutes);
 router.use('/candidates', candidateRoutes);
-router.use('/candidates', extractPhotoRoutes);
+router.use('/candidates', ...staffOnly, extractPhotoRoutes);
 router.use('/documents', documentRoutes);
-router.use('/timeline', timelineRoutes);
-router.use('/employers', employerRoutes);
-router.use('/employer-leads', employerLeadsRoutes);
-router.use('/job-orders', jobOrderRoutes);
+router.use('/timeline', ...staffOnly, timelineRoutes);
+router.use('/employers', ...staffOnly, employerRoutes);
+router.use('/employer-leads', ...staffOnly, employerLeadsRoutes);
+router.use('/job-orders', ...staffOnly, jobOrderRoutes);
 router.use('/cv-generator', cvGeneratorRoutes);
-router.use('/matching', matchingRoutes);
-router.use('/communication', communicationRoutes);
-router.use('/search', searchRoutes);
+router.use('/matching', ...staffOnly, matchingRoutes);
+router.use('/communication', ...staffOnly, communicationRoutes);
+router.use('/search', ...staffOnly, searchRoutes);
 router.use('/cv-inbox', inboxRoutes);
 router.use('/whatsapp-inbox', whatsappInboxRoutes);
 router.use('/whatsapp-bridge', whatsappBridgeRoutes);
 router.use('/webhooks/whatsapp', whatsappRoutes);
 router.use('/webhooks/gmail', gmailRoutes);
-router.use('/test', testHelperRoutes);
-router.use('/parsing-jobs', parsingJobsRoutes);
+router.use('/test', ...staffOnly, testHelperRoutes);
+router.use('/parsing-jobs', ...staffOnly, parsingJobsRoutes);
 router.use('/health', queueHealthRoutes);
-router.use('/health/storage', storageHealthRoutes);
-router.use('/verification-logs', verificationLogsRoutes);
-router.use('/employee-logs', employeeLogsRoutes);
-router.use('/email', emailRouter);
+router.use('/health/storage', ...staffOnly, storageHealthRoutes);
+router.use('/verification-logs', ...staffOnly, verificationLogsRoutes);
+router.use('/employee-logs', ...staffOnly, employeeLogsRoutes);
+router.use('/email', ...staffOnly, emailRouter);
 router.use('/gmail-admin', gmailAdminRoutes);
 router.use('/mailbox-admin', mailboxAdminRoutes);
 router.use('/review', reviewRoutes);
 router.use('/onboarding', onboardingRoutes);
 router.use('/public-portal', publicPortalRoutes);
+router.use('/public-profile', publicProfileRoutes);
 router.use('/recommendations', recommendationsRoutes);
 router.use('/databank', databankRoutes);
-router.use('/jobs', jobLeadsRoutes);
-router.use('/auth/tokens', apiTokensRoutes);
-router.use('/extension', extensionRoutes);
-router.use('/facebook', facebookRoutes);
+router.use('/jobs', ...staffOnly, jobLeadsRoutes);
+router.use('/auth/tokens', ...staffOnly, apiTokensRoutes);
+router.use('/extension', ...staffOnly, extensionRoutes);
+router.use('/facebook', ...staffOnly, facebookRoutes);
 router.use('/admin-heap', adminHeapRoutes);
 router.use('/talent', talentRoutes);
 router.use('/staff-push', staffPushRoutes);
-router.get('/worker-status', getWorkerStatus);
+router.get('/worker-status', ...staffOnly, getWorkerStatus);
 
 export default router;

@@ -3,7 +3,7 @@ import { supabaseAdminClient } from '../config/database';
 import { createLogger } from '../utils/errorHandling';
 
 /**
- * Phone / desktop notifications for staff (Falisha Jobs installed app).
+ * Phone / desktop notifications for staff (Falisha Manpower Enterprises installed app).
  *
  * When a new WhatsApp message arrives, every signed-in staff device that turned
  * "Alerts" on gets a notification; tapping it opens that chat in the WhatsApp Inbox.
@@ -196,7 +196,7 @@ export async function sendStaffTestNotification(userId: string) {
   const current = await readSubscriptions(userId);
   if (!current?.subs.length) return { sent: 0, skipped: 'no_devices' as const };
   const sent = await sendToTargets([{ userId, subs: current.subs }], {
-    title: 'Falisha Jobs alerts are on',
+    title: 'Falisha Manpower Enterprises alerts are on',
     body: 'New WhatsApp messages will show here. Tap one to open the chat and reply.',
     tag: 'falisha-test',
     url: '/staff/whatsapp',

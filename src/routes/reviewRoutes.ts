@@ -5,6 +5,8 @@ import {
   listFeedbackController,
   getReviewStatsController,
 } from '../controllers/reviewController';
+import { authenticate } from '../middleware/auth';
+import { requireStaff } from '../middleware/access';
 
 const router = Router();
 
@@ -12,8 +14,8 @@ const router = Router();
 router.post('/feedback', submitFeedbackController);
 router.post('/analytics', trackAnalyticsController);
 
-// Admin only — protected by auth middleware at server level if needed
-router.get('/admin/feedback', listFeedbackController);
-router.get('/admin/stats', getReviewStatsController);
+// Staff only
+router.get('/admin/feedback', authenticate, requireStaff, listFeedbackController);
+router.get('/admin/stats', authenticate, requireStaff, getReviewStatsController);
 
 export default router;

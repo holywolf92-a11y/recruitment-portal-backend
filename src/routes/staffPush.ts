@@ -10,7 +10,7 @@ import {
   sendStaffTestNotification,
 } from '../services/staffPushService';
 
-/** Staff WhatsApp alerts (web push) for the Falisha Jobs app. Same roles as the WhatsApp Inbox. */
+/** Staff WhatsApp alerts (web push) for the Falisha Manpower Enterprises app. Same roles as the WhatsApp Inbox. */
 const router = Router();
 
 router.use(authenticate);

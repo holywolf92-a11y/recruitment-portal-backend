@@ -3,6 +3,7 @@ import multer from 'multer';
 import * as XLSX from 'xlsx';
 import AdmZip from 'adm-zip';
 import { authenticate, AuthRequest } from '../middleware/auth';
+import { partnerOwnsCandidate } from '../middleware/access';
 import { bootstrapCandidateProfileForAuthUser, deleteAppUserProfile, getLatestPartnerApplicationForUser, getPortalProfile, getUserById, getUserProfile, listAppUsers, normalizeAppRole, updateAppUserProfile, upsertAppUserProfile } from '../services/userService';
 import { type CreateCandidateData } from '../services/candidateService';
 import { isGovernmentEmail } from '../services/progressiveDataCompletionService';
@@ -574,6 +575,9 @@ router.post(
       const user = req.user;
       if (!user) return res.status(401).json({ error: 'Unauthorized' });
       if (user.role !== 'partner') return res.status(403).json({ error: 'Only partner users can upload partner documents' });
+      if (!(await partnerOwnsCandidate(user.id, req.params.candidateId))) {
+        return res.status(403).json({ error: 'You can only upload documents for candidates you submitted' });
+      }
       if (!req.file) return res.status(400).json({ error: 'File is required' });
 
       const portalProfile = await getPortalProfile(user.id);
@@ -1086,8 +1090,15 @@ router.delete('/users/:userId', authenticate, async (req: AuthRequest, res) => {
   }
 });
 
+// Only an admin may create staff accounts or run the seed routes below. These used to need
+// no login at all, so anyone could create themselves a staff account.
+function requireAdmin(req: AuthRequest, res: any, next: () => void) {
+  if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Only admins can do this' });
+  next();
+}
+
 // Register/Create worker account (legacy route name kept for compatibility)
-router.post('/register-employee', async (req, res) => {
+router.post('/register-employee', authenticate, requireAdmin, async (req, res) => {
   try {
     const { email, password, firstName, lastName, phone } = req.body;
 
@@ -1139,7 +1150,7 @@ router.post('/register-employee', async (req, res) => {
 });
 
 // Seed demo employee accounts
-router.post('/seed-demo-employees', async (req, res) => {
+router.post('/seed-demo-employees', authenticate, requireAdmin, async (req, res) => {
   try {
     const demoEmployees = [
       {
@@ -1326,7 +1337,7 @@ router.get('/employees', authenticate, async (req: AuthRequest, res) => {
 });
 
 // Seed/initialize admin user with proper role metadata
-router.post('/seed-admin', async (req, res) => {
+router.post('/seed-admin', authenticate, requireAdmin, async (req, res) => {
   try {
     const adminEmail = 'admin@falisha.com';
     const adminPassword = 'admin123';

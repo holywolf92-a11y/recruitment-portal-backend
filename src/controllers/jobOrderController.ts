@@ -43,7 +43,7 @@ export async function createJobOrderController(req: Request, res: Response) {
       html: `
         <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
           <h2 style="color:#1d4ed8;">New Job Order Posted</h2>
-          <p>A new job order has been created on the Falisha Manpower portal.</p>
+          <p>A new job order has been created on the Falisha Manpower Enterprises portal.</p>
           <table style="width:100%;border-collapse:collapse;margin-top:16px;">
             <tr>
               <td style="padding:8px;background:#f1f5f9;font-weight:bold;width:140px;">Job Code</td>

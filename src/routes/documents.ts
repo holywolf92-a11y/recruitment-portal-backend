@@ -2,7 +2,8 @@ import { Router, Request, Response } from 'express';
 import multer from 'multer';
 import { createLogger, asyncHandler } from '../utils/errorHandling';
 import { supabaseAdminClient } from '../config/database';
-import { authenticate } from '../middleware/auth';
+import { authenticate, AuthRequest } from '../middleware/auth';
+import { canAccessCandidate, requireStaffExcept } from '../middleware/access';
 // Old document controllers removed - using unified candidate-documents system
 import {
   uploadCandidateDocumentController,
@@ -24,6 +25,24 @@ import { aiExtractionLimiter } from '../middleware/rateLimit';
 const logger = createLogger('DocumentsRouter');
 
 const router = Router();
+
+// Every route needs a login. Staff may use all of them; the candidate portal may list its
+// own documents and upload new ones (the upload's candidate_id is checked after the
+// multipart body is parsed, in requireUploadAccess below).
+router.use(authenticate);
+router.use(requireStaffExcept([
+  { method: 'GET', path: /^\/candidates\/([^/]+)\/documents$/, roles: ['candidate'], check: (req, m) => canAccessCandidate(req.user, m[1], ['candidate']) },
+  { method: 'POST', path: /^\/candidate-documents$/, roles: ['candidate'] },
+]));
+
+async function requireUploadAccess(req: AuthRequest, res: Response, next: (err?: any) => void) {
+  try {
+    if (await canAccessCandidate(req.user, req.body?.candidate_id, ['candidate'])) return next();
+    return res.status(403).json({ error: 'Forbidden' });
+  } catch (error) {
+    return next(error);
+  }
+}
 
 const UNMATCHED_DOCUMENT_SELECT = [
   'id',
@@ -185,8 +204,7 @@ const upload = multer({
   },
 });
 
-// All routes require authentication
-// router.use(authenticate);
+// Authentication and access: see router.use(...) at the top of this file.
 
 // ============================================================================
 // NEW ROUTES - AI Document Verification System
@@ -219,6 +237,7 @@ router.post('/candidate-documents',
   },
   upload.single('file'),
   handleMulterError,
+  requireUploadAccess,
   asyncHandler(uploadCandidateDocumentController)
 );
 

@@ -57,7 +57,7 @@ const FLOW_CONFIGS = {
             .filter(([key]) => !String(botData[key] || '').trim())
             .map(([, label]) => label);
           return [
-            'Reminder: complete your Falisha job seeker profile.',
+            'Reminder: complete your Falisha Manpower Enterprises job seeker profile.',
             missing.length ? `Missing: ${missing.join(', ')}` : 'Please send your remaining job seeker details.',
             '',
             'Reply with the missing items, or resend all 5 details in one message.',

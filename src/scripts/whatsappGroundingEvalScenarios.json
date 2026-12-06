@@ -89,7 +89,7 @@
     "expectedIntent": "office_contact",
     "expectedAction": "deterministic",
     "expectedSupportLevel": "grounded",
-    "mustInclude": ["cv@falishamanpower.com", "+923303333335"]
+    "mustInclude": ["cv@falishamanpower.com", "+923300491387"]
   },
   {
     "id": "candidate_office_hours_unsupported_01",
@@ -257,7 +257,7 @@
     "expectedIntent": "office_contact",
     "expectedAction": "deterministic",
     "expectedSupportLevel": "grounded",
-    "mustInclude": ["+923303333335", "cannot verify an office address"]
+    "mustInclude": ["+923300491387", "cannot verify an office address"]
   },
   {
     "id": "unknown_greeting_01",
@@ -283,7 +283,7 @@
     "expectedIntent": "office_contact",
     "expectedAction": "deterministic",
     "expectedSupportLevel": "grounded",
-    "mustInclude": ["cv@falishamanpower.com", "+923303333335"]
+    "mustInclude": ["cv@falishamanpower.com", "+923300491387"]
   },
   {
     "id": "unknown_hours_01",

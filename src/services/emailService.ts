@@ -46,7 +46,7 @@ class EmailService {
   // Every outbound email (candidates, employers, alerts) is sent from this one address.
   // support@falishajobs.com is retired as a sender — do not reintroduce it.
   private static readonly PRIMARY_FROM_EMAIL = 'cv@falishamanpower.com';
-  private static readonly FROM_NAME = 'Falisha Manpower';
+  private static readonly FROM_NAME = 'Falisha Manpower Enterprises';
 
   private getFromEmail(): string {
     // Enforce a single canonical From address system-wide. A stale EMAIL_FROM
@@ -362,7 +362,7 @@ class EmailService {
             <div style="background-color: #f9fafb; padding: 24px 32px; border-top: 1px solid #e5e7eb; text-align: center;">
               <p style="margin: 0 0 8px 0; font-size: 14px; color: #6b7280;">
                 Best regards,<br>
-                <strong style="color: #111827;">Falisha Manpower</strong>
+                <strong style="color: #111827;">Falisha Manpower Enterprises</strong>
               </p>
               <p style="margin: 8px 0 0 0; font-size: 12px; color: #9ca3af;">
                 For enquiries, contact us at cv@falishamanpower.com
@@ -391,7 +391,7 @@ ${candidates.map((c, i) => {
 }).join('\n\n')}
 
 Best regards,
-Falisha Manpower
+Falisha Manpower Enterprises
 cv@falishamanpower.com
     `.trim();
 

@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
-// import { authenticate } from '../middleware/auth';
+import { authenticate } from '../middleware/auth';
+import { requireStaff, staffUnlessEmployerSafeCv } from '../middleware/access';
 import {
   downloadCVController,
   forwardCVByEmailController,
@@ -10,8 +11,9 @@ import {
 
 const router = Router();
 
-// All routes require authentication
-// router.use(authenticate);
+// The employer-safe CV is public (shared CV links and the public profile page); every
+// other format and route needs a staff login.
+const staffOnly = [authenticate, requireStaff];
 
 // Health check for Puppeteer
 // GET /api/cv-generator/health
@@ -52,22 +54,22 @@ router.get('/health', async (req: Request, res: Response) => {
 
 // Download CV (redirect to signed URL)
 // GET /api/cv-generator/:candidateId/download?format=employer-safe
-router.get('/:candidateId/download', downloadCVController);
+router.get('/:candidateId/download', staffUnlessEmployerSafeCv, downloadCVController);
 
 // Generate single CV (returns JSON)
 // GET /api/cv-generator/:candidateId?format=employer-safe
-router.get('/:candidateId', generateSingleCVController);
+router.get('/:candidateId', staffUnlessEmployerSafeCv, generateSingleCVController);
 
 // Get CV generation status
 // GET /api/cv-generator/:candidateId/status?format=employer-safe
-router.get('/:candidateId/status', getCVStatusController);
+router.get('/:candidateId/status', ...staffOnly, getCVStatusController);
 
 // Generate bulk CVs
 // POST /api/cv-generator/bulk
-router.post('/bulk', generateBulkCVsController);
+router.post('/bulk', ...staffOnly, generateBulkCVsController);
 
 // Forward CV by email
 // POST /api/cv-generator/:candidateId/forward-email
-router.post('/:candidateId/forward-email', forwardCVByEmailController);
+router.post('/:candidateId/forward-email', ...staffOnly, forwardCVByEmailController);
 
 export default router;

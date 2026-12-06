@@ -47,6 +47,45 @@ export async function createCandidateController(req: Request, res: Response) {
   }
 }
 
+/**
+ * Signed URL for a candidate's profile photo, or null (best-effort, never throws).
+ * Uses profile_photo_bucket/profile_photo_path, or derives them from profile_photo_url.
+ */
+export async function signedProfilePhotoUrl(candidate: any): Promise<string | null> {
+  try {
+    if (!candidate) return null;
+    let bucket: string = candidate.profile_photo_bucket || 'documents';
+    let storagePath: string | null = candidate.profile_photo_path || null;
+
+    // If we don't have an explicit storage path, try to derive from profile_photo_url
+    if (!storagePath && candidate.profile_photo_url) {
+      const url: string = candidate.profile_photo_url;
+      const publicMarker = '/storage/v1/object/public/';
+      const signMarker = '/storage/v1/object/sign/';
+      if (url.includes(publicMarker)) {
+        const rest = url.substring(url.indexOf(publicMarker) + publicMarker.length);
+        const parts = rest.split('/');
+        bucket = parts.shift() || bucket;
+        storagePath = parts.join('/');
+      } else if (url.includes(signMarker)) {
+        // Signed URL form: .../object/sign/<bucket>/<path>?token=...
+        const after = url.substring(url.indexOf(signMarker) + signMarker.length).split('?')[0];
+        const parts = after.split('/');
+        bucket = parts.shift() || bucket;
+        storagePath = parts.join('/');
+      }
+    }
+
+    if (!storagePath) return null;
+    const ttlSeconds = 31536000; // 1 year (effectively permanent)
+    const { data: signedData, error: urlError } = await supabaseAdminClient().storage.from(bucket).createSignedUrl(storagePath, ttlSeconds);
+    return !urlError && (signedData as any)?.signedUrl ? (signedData as any).signedUrl : null;
+  } catch (e) {
+    console.warn('Failed to generate profile photo signed URL:', e);
+    return null;
+  }
+}
+
 export async function getCandidateController(req: Request, res: Response) {
   try {
     // For now, use a placeholder user ID for testing
@@ -67,44 +106,9 @@ export async function getCandidateController(req: Request, res: Response) {
       ...candidate,
       passport: candidate.passport_normalized || (candidate as any).passport || null,
     };
-    // Generate short-lived signed URL for profile photo (best-effort)
-    try {
-      if (mappedCandidate) {
-        const db = supabaseAdminClient();
-        let bucket: string = (mappedCandidate as any).profile_photo_bucket || 'documents';
-        let storagePath: string | null = (mappedCandidate as any).profile_photo_path || null;
-
-        // If we don't have an explicit storage path, try to derive from profile_photo_url
-        if (!storagePath && (mappedCandidate as any).profile_photo_url) {
-          const url: string = (mappedCandidate as any).profile_photo_url;
-          const publicMarker = '/storage/v1/object/public/';
-          const signMarker = '/storage/v1/object/sign/';
-          if (url.includes(publicMarker)) {
-            const rest = url.substring(url.indexOf(publicMarker) + publicMarker.length);
-            const parts = rest.split('/');
-            bucket = parts.shift() || bucket;
-            storagePath = parts.join('/');
-          } else if (url.includes(signMarker)) {
-            // Signed URL form: .../object/sign/<bucket>/<path>?token=...
-            const after = url.substring(url.indexOf(signMarker) + signMarker.length).split('?')[0];
-            const parts = after.split('/');
-            bucket = parts.shift() || bucket;
-            storagePath = parts.join('/');
-          }
-        }
-
-        if (storagePath) {
-          const ttlSeconds = 31536000; // 1 year (effectively permanent)
-          const { data: signedData, error: urlError } = await db.storage.from(bucket).createSignedUrl(storagePath, ttlSeconds);
-          if (!urlError && signedData && (signedData as any).signedUrl) {
-            (mappedCandidate as any).profile_photo_signed_url = (signedData as any).signedUrl;
-          }
-        }
-      }
-    } catch (e) {
-      console.warn('Failed to generate profile photo signed URL:', e);
-      // Don't fail the request if URL generation fails
-    }
+    // Signed URL for the profile photo (best-effort)
+    const signedPhoto = await signedProfilePhotoUrl(mappedCandidate);
+    if (signedPhoto) (mappedCandidate as any).profile_photo_signed_url = signedPhoto;
 
     res.json({ candidate: mappedCandidate });
   } catch (error: any) {
@@ -1076,8 +1080,9 @@ export async function sendPortalLinkWhatsAppController(req: Request, res: Respon
     const to = e164.replace(/^\+/, ''); // Meta API needs digits-only, no leading +
 
     const { sendTemplateMessage } = await import('../services/whatsappService');
+    const { newestApprovedTemplateName } = await import('../services/whatsappTemplateService');
     await sendTemplateMessage(phoneNumberId, accessToken, to, {
-      name: 'requested_link_notice',
+      name: await newestApprovedTemplateName('requested_link_notice'),
       language: 'en_US',
       components: [
         {

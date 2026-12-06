@@ -17,7 +17,7 @@ const logger = createLogger('TalentService');
 
 // The single contact shown on every card — Falisha mediates all introductions.
 export const FALISHA_CONTACT = {
-  agency: 'Falisha Manpower',
+  agency: 'Falisha Manpower Enterprises',
   phone: '+92 330 3333335',
   whatsapp: '+92 330 3333335',
   email: 'info@falishamanpower.com',
@@ -250,12 +250,12 @@ export async function getCandidates(f: CandidateFilters): Promise<{
   const enquiry: Enquiry =
     filtered.length === 0
       ? {
-          whatsapp: enquiryLink(`Hi Falisha, I'm looking for ${what}. What do you have available?`),
+          whatsapp: enquiryLink(`Hi Falisha Manpower Enterprises, I'm looking for ${what}. What do you have available?`),
           available_estimate: FALLBACK_AVAILABLE,
           message: `We can source ${what} on request — ${FALLBACK_AVAILABLE}+ profiles available. Enquire on WhatsApp.`,
         }
       : {
-          whatsapp: enquiryLink(`Hi Falisha, I'm interested in your ${what} candidates.`),
+          whatsapp: enquiryLink(`Hi Falisha Manpower Enterprises, I'm interested in your ${what} candidates.`),
           available_estimate: filtered.length,
           message: null,
         };

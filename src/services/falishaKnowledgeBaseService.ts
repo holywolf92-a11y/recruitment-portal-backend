@@ -65,7 +65,7 @@ const KNOWLEDGE_SOURCES: KnowledgeSourceRef[] = [
   {
     id: 'email_service',
     path: 'src/services/emailService.ts',
-    purpose: 'Canonical outbound contact email identity for Falisha Jobs.',
+    purpose: 'Canonical outbound contact email identity for Falisha Manpower Enterprises.',
   },
   {
     id: 'cv_generator',

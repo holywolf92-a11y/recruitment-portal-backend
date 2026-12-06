@@ -4,6 +4,7 @@ import { resolveFrontendUrl } from '../utils/publicUrl';
 import { emailService } from './emailService';
 import { upsertAppUserProfile } from './userService';
 import { sendTemplateMessage } from './whatsappService';
+import { newestApprovedTemplateName } from './whatsappTemplateService';
 import { normalizePhoneE164 } from './candidateService';
 
 const FRONTEND_URL = resolveFrontendUrl(process.env.FRONTEND_URL || process.env.PUBLIC_FRONTEND_URL || undefined);
@@ -192,7 +193,7 @@ export async function dispatchPortalAccessLink(user: {
 
   const emailHtml = `
     <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto">
-      <h2 style="color:#1d4ed8">Welcome to Falisha Jobs Portal</h2>
+      <h2 style="color:#1d4ed8">Welcome to Falisha Manpower Enterprises Portal</h2>
       <p>Hi <strong>${displayName}</strong>,</p>
       <p>Your <strong>${roleLabel}</strong> portal is ready.</p>
       <table style="border-collapse:collapse;width:100%;margin:16px 0">
@@ -200,13 +201,13 @@ export async function dispatchPortalAccessLink(user: {
         <tr><td style="padding:8px;background:#f3f4f6;font-weight:bold">Login Email</td><td style="padding:8px">${user.email}</td></tr>
         ${autoLoginUrl ? `<tr><td style="padding:8px;background:#f3f4f6;font-weight:bold">Direct Access Link</td><td style="padding:8px"><a href="${autoLoginUrl}">Open your portal instantly</a></td></tr>` : ''}
       </table>
-      <p style="color:#6b7280;font-size:13px">This secure link signs you into the portal directly. If it expires, contact Falisha support for a fresh access link.</p>
-      <p>Regards,<br/>Falisha Jobs Team</p>
+      <p style="color:#6b7280;font-size:13px">This secure link signs you into the portal directly. If it expires, contact Falisha Manpower Enterprises support for a fresh access link.</p>
+      <p>Regards,<br/>Falisha Manpower Enterprises Team</p>
     </div>
   `;
 
   const emailText = [
-    'Welcome to Falisha Jobs Portal!',
+    'Welcome to Falisha Manpower Enterprises Portal!',
     '',
     `Dashboard: ${dashboardUrl}`,
     `Login Email: ${user.email}`,
@@ -216,7 +217,7 @@ export async function dispatchPortalAccessLink(user: {
   try {
     const emailResult = await emailService.sendEmailDetailed({
       to: user.email,
-      subject: 'Your Falisha Jobs Portal Access Link',
+      subject: 'Your Falisha Manpower Enterprises Portal Access Link',
       html: emailHtml,
       text: emailText,
     });
@@ -240,7 +241,7 @@ export async function dispatchPortalAccessLink(user: {
       try {
         // Use approved template — free-form texts are silently dropped outside the 24h window
         await sendTemplateMessage(phoneNumberId, accessToken, waPhone, {
-          name: 'requested_link_notice',
+          name: await newestApprovedTemplateName('requested_link_notice'),
           language: 'en_US',
           components: [{ type: 'body', parameters: [{ type: 'text', text: autoLoginUrl || dashboardUrl }] }],
         });

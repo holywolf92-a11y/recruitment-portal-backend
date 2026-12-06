@@ -157,8 +157,58 @@ export function normalizeTemplate(raw: any): InboxTemplate {
 
 const STATUS_ORDER: Record<string, number> = { APPROVED: 0, PENDING: 1, PAUSED: 2 };
 
-/** All templates of the business account (approved first), cached for a few minutes. */
+/** "uae_manpower_partnership_v2" -> { base: "uae_manpower_partnership", version: 2 }; no suffix = version 1. */
+function templateVersion(name: string): { base: string; version: number } {
+  const m = /^(.*)_v(\d+)$/.exec(name);
+  return m ? { base: m[1], version: Number(m[2]) } : { base: name, version: 1 };
+}
+
+/**
+ * Hides a template once Meta has approved a newer version of it (same base name and
+ * language), so staff only see e.g. candidate_follow_up_v2 after it is approved.
+ */
+function withoutSuperseded(list: InboxTemplate[]): InboxTemplate[] {
+  const newestApproved = new Map<string, number>();
+  for (const t of list) {
+    if (t.status !== 'APPROVED') continue;
+    const { base, version } = templateVersion(t.name);
+    const key = `${base}|${t.language}`;
+    newestApproved.set(key, Math.max(newestApproved.get(key) ?? 0, version));
+  }
+  return list.filter((t) => {
+    const { base, version } = templateVersion(t.name);
+    return version >= (newestApproved.get(`${base}|${t.language}`) ?? 0);
+  });
+}
+
+/** Templates the inbox can offer: every template except older versions of an approved newer one. */
 export async function listInboxTemplates(opts?: { refresh?: boolean }): Promise<InboxTemplate[]> {
+  return withoutSuperseded(await loadAllTemplates(opts));
+}
+
+/**
+ * Name of the newest approved version of a template: "requested_link_notice" becomes
+ * "requested_link_notice_v2" once Meta approves v2. Versions must take the same values.
+ * Falls back to the given name when nothing newer is approved or the list can't be loaded.
+ */
+export async function newestApprovedTemplateName(name: string, language = 'en_US'): Promise<string> {
+  try {
+    const { base } = templateVersion(name);
+    let best = { name, version: 0 };
+    for (const t of await loadAllTemplates()) {
+      if (t.status !== 'APPROVED' || t.language !== language) continue;
+      const v = templateVersion(t.name);
+      if (v.base === base && v.version > best.version) best = { name: t.name, version: v.version };
+    }
+    return best.name;
+  } catch (error: any) {
+    logger.warn('Could not check for a newer template version', { name, message: error?.message });
+    return name;
+  }
+}
+
+/** All templates of the business account (approved first), cached for a few minutes. */
+async function loadAllTemplates(opts?: { refresh?: boolean }): Promise<InboxTemplate[]> {
   if (!opts?.refresh && cache && Date.now() - cache.at < CACHE_MS) return cache.templates;
   const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
   if (!accessToken) throw new AppError('WhatsApp credentials not configured', ErrorType.INTERNAL, 500);

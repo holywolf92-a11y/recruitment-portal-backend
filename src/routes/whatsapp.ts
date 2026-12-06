@@ -115,7 +115,7 @@ function getReceivingPhoneNumberId(body: any): string | undefined {
 const MOVED_NOTICE_MARKER = 'This WhatsApp number is no longer in use.';
 const MOVED_NOTICE_TEXT = [
   MOVED_NOTICE_MARKER,
-  'Please message Falisha Manpower on our new number: *+92 330 0491387*',
+  'Please message Falisha Manpower Enterprises on our new number: *+92 330 0491387*',
   'https://wa.me/923300491387',
   '',
   'یہ واٹس ایپ نمبر اب استعمال میں نہیں ہے۔ براہِ کرم فلیشا مین پاور کے نئے نمبر +92 330 0491387 پر میسج کریں۔',
@@ -360,7 +360,7 @@ router.post(
           return res.status(200).json({ status: 'duplicate' });
         }
         conversationForReply = recorded.conversation;
-        // Phone alert for staff (Falisha Jobs app). Not for the retired number or bridge
+        // Phone alert for staff (Falisha Manpower Enterprises app). Not for the retired number or bridge
         // forwards: staff cannot reply to those from the live number.
         if (!isRetiredNumber && !messageData.bridgeMetadata) {
           notifyStaffOfInboundWhatsApp({
@@ -498,7 +498,7 @@ router.post(
       if (messageData.mediaId) {
         // Attachment already queued above — send confirmation receipt
         const confirmMsg =
-          '\u2705 *Document Received*\nYour document has been successfully received and processed.\nThe candidate record has been updated in the system.\n\u2014 Falisha Manpower Automation';
+          '\u2705 *Document Received*\nYour document has been successfully received and processed.\nThe candidate record has been updated in the system.\n\u2014 Falisha Manpower Enterprises Automation';
         try {
           await sendMessage(phoneNumberId, accessToken, effectiveFrom, confirmMsg);
           logger.info('Sent internal upload confirmation', { to: effectiveFrom });

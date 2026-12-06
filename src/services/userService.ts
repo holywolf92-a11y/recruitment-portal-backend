@@ -599,7 +599,10 @@ export async function resolveAuthenticatedUserProfile(authUser: AuthUserLike) {
     role = 'candidate';
     source = 'candidate-link';
   } else if (metadataRole) {
-    role = normalizeAppRole(metadataRole);
+    // user_metadata can be edited by the account holder, so it may only pick a portal role
+    // (partner, employer, candidate). Staff and admin access needs a row in the users table.
+    const requested = normalizeAppRole(metadataRole);
+    role = requested === 'admin' || requested === 'worker' ? 'candidate' : requested;
     source = 'user-metadata';
   }
 

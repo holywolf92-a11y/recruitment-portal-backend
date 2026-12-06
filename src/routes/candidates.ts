@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
-// import { authenticate } from '../middleware/auth';
+import { authenticate } from '../middleware/auth';
+import { canAccessCandidate, requireStaffExcept } from '../middleware/access';
 import { validateCandidate } from '../middleware/validation';
 import {
   createCandidateController,
@@ -47,8 +48,15 @@ const photoUpload = multer({
   },
 });
 
-// All routes require authentication
-// router.use(authenticate);
+// Every route needs a login. Staff may use all of them; the candidate portal may read its
+// own missing fields and update its own document flags; the partner portal may upload a
+// photo for a candidate the partner submitted.
+router.use(authenticate);
+router.use(requireStaffExcept([
+  { method: 'GET', path: /^\/([^/]+)\/missing-fields$/, roles: ['candidate'], check: (req, m) => canAccessCandidate(req.user, m[1], ['candidate']) },
+  { method: 'POST', path: /^\/([^/]+)\/update-document-flags$/, roles: ['candidate'], check: (req, m) => canAccessCandidate(req.user, m[1], ['candidate']) },
+  { method: 'POST', path: /^\/([^/]+)\/photo$/, roles: ['partner'], check: (req, m) => canAccessCandidate(req.user, m[1], ['partner']) },
+]));
 
 // Create candidate
 router.post('/', validateCandidate, createCandidateController);

@@ -122,16 +122,109 @@ function cleanSearchTerm(value: string): string {
   return String(value || '').replace(/[,()%*\\:"']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
 }
 
-export async function listConversations(params?: { limit?: number; offset?: number; search?: string }) {
+export type ConversationFilter = 'all' | 'unread' | 'favorites' | 'mine';
+
+export function parseConversationFilter(value: unknown): ConversationFilter {
+  return value === 'unread' || value === 'favorites' || value === 'mine' ? value : 'all';
+}
+
+const FAVORITES_TABLE = 'whatsapp_conversation_favorites';
+const MAX_FAVORITES = 500;
+
+/** The table is created by migration 046; until it exists, favorites are simply off. */
+function isMissingTable(error: any): boolean {
+  const code = String(error?.code ?? '');
+  return code === '42P01' || code === 'PGRST205' || /does not exist|could not find the table/i.test(String(error?.message ?? ''));
+}
+
+/** Chat ids this staff member starred; `available` is false until migration 046 has run. */
+export async function listFavoriteConversationIds(userId: string): Promise<{ ids: string[]; available: boolean }> {
+  const { data, error } = await supabaseAdminClient()
+    .from(FAVORITES_TABLE)
+    .select('conversation_id')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(MAX_FAVORITES);
+  if (error) {
+    if (isMissingTable(error)) return { ids: [], available: false };
+    logger.error('Failed to list favorite conversations', error);
+    throw new AppError('Failed to list favorite conversations', ErrorType.DATABASE, 500);
+  }
+  return { ids: (data ?? []).map((row: any) => String(row.conversation_id)), available: true };
+}
+
+export async function setConversationFavorite(userId: string, conversationId: string, favorite: boolean) {
+  const db = supabaseAdminClient();
+  const { error } = favorite
+    ? await db.from(FAVORITES_TABLE).upsert({ user_id: userId, conversation_id: conversationId }, { onConflict: 'user_id,conversation_id' })
+    : await db.from(FAVORITES_TABLE).delete().eq('user_id', userId).eq('conversation_id', conversationId);
+  if (error) {
+    if (isMissingTable(error)) throw new AppError('Favorites are not set up yet', ErrorType.VALIDATION, 503);
+    logger.error('Failed to update favorite conversation', error);
+    throw new AppError('Failed to update favorite', ErrorType.DATABASE, 500);
+  }
+  return { favorite };
+}
+
+/** Adds `is_favorite` for the staff member looking at the list. */
+export async function markFavorites<T extends { id: string }>(conversations: T[], userId: string | undefined) {
+  if (!userId || !conversations.length) return conversations.map((c) => ({ ...c, is_favorite: false }));
+  const { ids } = await listFavoriteConversationIds(userId);
+  const favorites = new Set(ids);
+  return conversations.map((c) => ({ ...c, is_favorite: favorites.has(String(c.id)) }));
+}
+
+/** Numbers for the filter chips: chats waiting for a reply, starred, and taken over by me. */
+export async function countConversationFilters(userId: string | undefined) {
+  const db = supabaseAdminClient();
+  const [unreadRes, mineRes, favorites] = await Promise.all([
+    db.from('whatsapp_conversations').select('id', { count: 'exact', head: true }).gt('unread_count', 0),
+    userId
+      ? db.from('whatsapp_conversations').select('id', { count: 'exact', head: true }).eq('taken_over_by', userId)
+      : Promise.resolve({ count: 0, error: null } as any),
+    userId ? listFavoriteConversationIds(userId) : Promise.resolve({ ids: [], available: false }),
+  ]);
+  if (unreadRes.error || mineRes.error) {
+    logger.error('Failed to count conversation filters', unreadRes.error || mineRes.error);
+    throw new AppError('Failed to count conversations', ErrorType.DATABASE, 500);
+  }
+  return {
+    unread: unreadRes.count ?? 0,
+    mine: mineRes.count ?? 0,
+    favorites: favorites.ids.length,
+    favoritesAvailable: favorites.available,
+  };
+}
+
+export async function listConversations(params?: {
+  limit?: number;
+  offset?: number;
+  search?: string;
+  filter?: ConversationFilter;
+  userId?: string;
+}) {
   const limit = Math.min(Math.max(params?.limit ?? 50, 1), 100);
   const offset = Math.max(params?.offset ?? 0, 0);
   const search = cleanSearchTerm(params?.search ?? '');
+  const filter = params?.filter ?? 'all';
+  const userId = params?.userId;
 
   const db = supabaseAdminClient();
   let query = db
     .from('whatsapp_conversations')
     .select(CONVERSATION_LIST_COLUMNS, { count: 'exact' })
     .order('last_message_at', { ascending: false, nullsFirst: false });
+
+  if (filter === 'unread') query = query.gt('unread_count', 0);
+  if (filter === 'mine') {
+    if (!userId) return { conversations: [], total: 0, limit, offset };
+    query = query.eq('taken_over_by', userId);
+  }
+  if (filter === 'favorites') {
+    const { ids } = userId ? await listFavoriteConversationIds(userId) : { ids: [] as string[] };
+    if (!ids.length) return { conversations: [], total: 0, limit, offset };
+    query = query.in('id', ids);
+  }
 
   if (search) {
     // Search every conversation, not just the page on screen: number, WhatsApp name,
@@ -159,7 +252,8 @@ export async function listConversations(params?: { limit?: number; offset?: numb
   }
 
   const hydrated = await hydrateConversations((data ?? []) as unknown as WhatsAppConversation[]);
-  return { conversations: hydrated, total: count ?? 0, limit, offset };
+  const conversations = await markFavorites(hydrated, userId);
+  return { conversations, total: count ?? 0, limit, offset };
 }
 
 /** How many chats are waiting for a reply (unread > 0), across all chats, not just one page. */

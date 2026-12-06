@@ -15,6 +15,10 @@ import {
   getConversation,
   getMessageMediaUrl,
   countWaitingConversations,
+  countConversationFilters,
+  markFavorites,
+  parseConversationFilter,
+  setConversationFavorite,
 } from '../services/whatsappInboxService';
 import { sendMessage, sendTemplateMessage } from '../services/whatsappService';
 
@@ -32,7 +36,13 @@ router.get(
   '/conversations',
   asyncHandler(async (req: AuthRequest, res: Response) => {
     const search = typeof req.query.search === 'string' ? req.query.search : undefined;
-    const result = await listConversations({ limit: intParam(req.query.limit), offset: intParam(req.query.offset), search });
+    const result = await listConversations({
+      limit: intParam(req.query.limit),
+      offset: intParam(req.query.offset),
+      search,
+      filter: parseConversationFilter(req.query.filter),
+      userId: req.user?.id,
+    });
     res.json(result);
   })
 );
@@ -45,10 +55,34 @@ router.get(
 );
 
 router.get(
+  '/filter-counts',
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    res.json(await countConversationFilters(req.user?.id));
+  })
+);
+
+router.get(
   '/conversations/:id',
   asyncHandler(async (req: AuthRequest, res: Response) => {
     const conversation = await getConversation(req.params.id);
-    res.json(conversation);
+    const [withFavorite] = await markFavorites([conversation], req.user?.id);
+    res.json(withFavorite);
+  })
+);
+
+// Star / unstar a chat for the signed-in staff member (the "Favorites" filter).
+router.post(
+  '/conversations/:id/favorite',
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    const conversation = await getConversation(req.params.id);
+    res.json(await setConversationFavorite(req.user!.id, conversation.id, true));
+  })
+);
+
+router.delete(
+  '/conversations/:id/favorite',
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    res.json(await setConversationFavorite(req.user!.id, req.params.id, false));
   })
 );
 

@@ -11,7 +11,7 @@
  */
 
 import { supabaseAdminClient } from '../config/database';
-import { normalizeCNIC, normalizePassport } from './candidateService';
+import { normalizeCNIC, normalizePassport, normalizePhoneForStorage } from './candidateService';
 import { CandidateMatcher } from './candidateMatcher';
 import { clampCandidateText, flattenCandidateListField, isEmptyOrPlaceholderValue } from '../utils/candidateFieldFormat';
 
@@ -259,6 +259,11 @@ export async function enrichCandidateData(
       } else if (field === 'passport_expiry' || field === 'expiry_date') {
         // Parse expiry date
         normalizedValue = parseDate(extractedValue);
+      } else if (field === 'phone') {
+        // Documents write numbers in every shape ("971 050…", "+92 0300…"); save them
+        // the way the apply forms do instead of as raw OCR text.
+        normalizedValue = normalizePhoneForStorage(String(extractedValue));
+        if (!normalizedValue) continue;
       }
 
       // Apply update

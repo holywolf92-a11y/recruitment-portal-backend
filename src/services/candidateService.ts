@@ -53,11 +53,35 @@ export function normalizePhoneE164(phone: string): string | null {
 }
 
 /**
+ * Digits after the country code for the countries Falisha applicants and their documents
+ * use most (same lengths as the apply forms, src/lib/applicationPhone.ts in the frontend,
+ * plus Malaysia, Kenya and South Africa). Only used to tidy numbers for storage.
+ */
+const STORAGE_PHONE_LENGTHS: Record<string, number[]> = {
+  '971': [9], '966': [9], '974': [8], '968': [8], '965': [8], '973': [8],
+  '962': [9], '961': [7, 8], '964': [10],
+  '91': [10], '880': [10], '977': [10], '94': [9], '93': [9], '975': [8], '960': [7],
+  '60': [9, 10], '254': [9], '27': [9],
+};
+const STORAGE_PHONE_CODES = Object.keys(STORAGE_PHONE_LENGTHS).sort((a, b) => b.length - a.length);
+
+// "<code><number>" → "+<code><number>" when the number, minus one stray trunk 0
+// ("971 050 123 4567"), has that country's length; null for unknown codes or lengths.
+function withKnownCountryCode(digits: string): string | null {
+  const code = STORAGE_PHONE_CODES.find((c) => digits.startsWith(c));
+  if (!code) return null;
+  let rest = digits.slice(code.length);
+  if (rest.startsWith('0')) rest = rest.slice(1);
+  return STORAGE_PHONE_LENGTHS[code].includes(rest.length) ? `+${code}${rest}` : null;
+}
+
+/**
  * The phone value to save on a candidate. normalizePhoneE164 only understands Pakistan
  * numbers (it is also used for matching, so it stays strict); on its own it turned every
  * overseas number (Qatar, Saudi, UAE…) into null and the candidate was saved without one.
- * Here: Pakistan → strict E.164; any other number that carries its country code
- * ("+974 5512 3456", "00974…") → +<digits>; anything else is kept as typed.
+ * Here: Pakistan → strict E.164; a known country code with or without "+"/"00", with a
+ * stray trunk 0 dropped ("+971 050…", "971 50…") → E.164; any other number that carries
+ * its country code ("+44 7911…") → +<digits>; anything else is kept as typed.
  */
 export function normalizePhoneForStorage(phone: string | null | undefined): string | null {
   const raw = String(phone ?? '').trim();
@@ -70,7 +94,16 @@ export function normalizePhoneForStorage(phone: string | null | undefined): stri
   if (!digits) return null;
   if (/^(\+|00)/.test(raw)) {
     if (raw.startsWith('00')) digits = digits.slice(2);
+    const known = withKnownCountryCode(digits);
+    if (known) return known;
     if (digits.length >= 8 && digits.length <= 15 && !digits.startsWith('0')) return `+${digits}`;
+    return raw;
+  }
+  // Country code written without "+". Needs 11+ digits so a bare 10-digit Indian
+  // mobile ("9601234567") is never read as a Maldives or Lebanon number.
+  if (digits.length >= 11) {
+    const known = withKnownCountryCode(digits);
+    if (known) return known;
   }
   return raw;
 }

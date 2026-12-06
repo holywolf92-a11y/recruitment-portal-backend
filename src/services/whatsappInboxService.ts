@@ -574,6 +574,10 @@ export async function recordTemplateMessage(params: {
   toPhoneNumber: string;
   templateName: string;
   language: string;
+  /** The text the candidate sees (variables filled in). Without it the inbox shows "[template:name]". */
+  text?: string;
+  /** Chat-list preview; defaults to the stored text. */
+  preview?: string;
   metaMessageId?: string;
   status?: string;
   raw?: any;
@@ -583,7 +587,7 @@ export async function recordTemplateMessage(params: {
   const sentAtIso = (params.sentAt ?? new Date()).toISOString();
   const db = supabaseAdminClient();
 
-  const body = `[template:${params.templateName}]`;
+  const body = params.text?.trim() ? params.text.trim() : `[template:${params.templateName}]`;
 
   const { data: inserted, error: insertError } = await db
     .from('whatsapp_messages')
@@ -615,7 +619,7 @@ export async function recordTemplateMessage(params: {
 
   await db
     .from('whatsapp_conversations')
-    .update({ last_message_preview: body, last_message_at: sentAtIso, unread_count: 0 })
+    .update({ last_message_preview: params.preview?.trim() || body, last_message_at: sentAtIso, unread_count: 0 })
     .eq('id', params.conversationId);
 
   return { message: inserted as WhatsAppMessage, duplicated: false as const };
@@ -643,7 +647,15 @@ export async function updateMessageStatus(metaMessageId: string, status: string)
  * The window is per business number, so pass the sending number's phone number id to
  * count only messages sent to that number.
  */
-export async function isWithin24HourWindow(conversationId: string, businessPhoneNumberId?: string) {
+export type MessagingWindow = {
+  /** Free-form messages allowed (the person wrote within the last 24 hours). */
+  open: boolean;
+  lastInboundAt: string | null;
+  /** When the window closes (or closed); null if the person never wrote to this number. */
+  expiresAt: string | null;
+};
+
+export async function getMessagingWindow(conversationId: string, businessPhoneNumberId?: string): Promise<MessagingWindow> {
   const db = supabaseAdminClient();
   let query = db
     .from('whatsapp_messages')
@@ -661,11 +673,14 @@ export async function isWithin24HourWindow(conversationId: string, businessPhone
     throw new AppError('Failed to check messaging window', ErrorType.DATABASE, 500);
   }
 
-  if (!data?.created_at) return false;
+  if (!data?.created_at) return { open: false, lastInboundAt: null, expiresAt: null };
 
-  const lastInboundMs = new Date(data.created_at).getTime();
-  const nowMs = Date.now();
-  return nowMs - lastInboundMs <= 24 * 60 * 60 * 1000;
+  const expiresMs = new Date(data.created_at).getTime() + 24 * 60 * 60 * 1000;
+  return { open: Date.now() <= expiresMs, lastInboundAt: data.created_at, expiresAt: new Date(expiresMs).toISOString() };
+}
+
+export async function isWithin24HourWindow(conversationId: string, businessPhoneNumberId?: string) {
+  return (await getMessagingWindow(conversationId, businessPhoneNumberId)).open;
 }
 
 export async function ensureHumanModeForSending(conversationId: string, userId: string) {

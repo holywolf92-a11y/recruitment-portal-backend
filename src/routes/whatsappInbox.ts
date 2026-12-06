@@ -7,6 +7,7 @@ import { authenticate, AuthRequest } from '../middleware/auth';
 import { requireRole } from '../middleware/rbac';
 import {
   ensureHumanModeForSending,
+  getMessagingWindow,
   isWithin24HourWindow,
   listConversations,
   listMessages,
@@ -35,6 +36,7 @@ import {
   storeOutboundMediaCopy,
   uploadMediaToWhatsApp,
 } from '../services/whatsappMediaService';
+import { buildTemplateSend, findInboxTemplate, listInboxTemplates } from '../services/whatsappTemplateService';
 
 // Uploads go to a temp file on disk (never held in memory) and are deleted after sending.
 const mediaUpload = multer({ dest: os.tmpdir(), limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 10 } });
@@ -84,6 +86,23 @@ router.get(
     const conversation = await getConversation(req.params.id);
     const [withFavorite] = await markFavorites([conversation], req.user?.id);
     res.json(withFavorite);
+  })
+);
+
+// Whether free-form messages can be sent to this chat (WhatsApp's 24-hour window).
+router.get(
+  '/conversations/:id/window',
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    const conversation = await getConversation(req.params.id);
+    res.json(await getMessagingWindow(conversation.id, process.env.WHATSAPP_PHONE_NUMBER_ID));
+  })
+);
+
+// Message templates of the live number's business account, with the fields each one needs.
+router.get(
+  '/templates',
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    res.json({ templates: await listInboxTemplates({ refresh: req.query.refresh === '1' }) });
   })
 );
 
@@ -198,11 +217,19 @@ router.post(
       return res.status(500).json({ error: 'WhatsApp credentials not configured' });
     }
 
-    const { templateName, language, components } = req.body ?? {};
+    const { templateName, language, components, values } = req.body ?? {};
     if (!templateName || typeof templateName !== 'string') {
       return res.status(400).json({ error: 'templateName is required' });
     }
     const languageCode = typeof language === 'string' && language.trim() ? language : 'en_US';
+
+    // From the template picker: the template is looked up and its fields filled in here.
+    let prepared: ReturnType<typeof buildTemplateSend> | null = null;
+    if (!Array.isArray(components)) {
+      const template = await findInboxTemplate(templateName, languageCode);
+      if (!template) return res.status(404).json({ error: 'Template not found on the WhatsApp account' });
+      prepared = buildTemplateSend(template, values && typeof values === 'object' ? values : {});
+    }
 
     const conversation = await getConversation(req.params.id);
     await ensureHumanModeForSending(conversation.id, req.user!.id);
@@ -210,7 +237,7 @@ router.post(
     const sendRes = await sendTemplateMessage(phoneNumberId, accessToken, conversation.phone_number, {
       name: templateName,
       language: languageCode,
-      components: Array.isArray(components) ? components : undefined,
+      components: prepared ? (prepared.components.length ? prepared.components : undefined) : components,
     });
 
     const metaMessageId = sendRes?.messages?.[0]?.id ?? null;
@@ -221,9 +248,13 @@ router.post(
       toPhoneNumber: conversation.phone_number,
       templateName,
       language: languageCode,
+      text: prepared?.text,
+      preview: prepared?.preview,
       metaMessageId: metaMessageId ?? undefined,
       status: 'sent',
-      raw: sendRes,
+      raw: prepared
+        ? { kind: 'staff_template', language: languageCode, values: prepared.values, buttons: prepared.buttons, response: sendRes }
+        : sendRes,
       sentByUserId: req.user!.id,
     });
 

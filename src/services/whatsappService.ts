@@ -230,7 +230,16 @@ export async function sendTemplateMessage(
   if (!res.ok) {
     const textRes = await res.text();
     logger.error('Failed to send template message', { status: res.status, text: textRes });
-    throw new AppError('Failed to send WhatsApp template message', ErrorType.EXTERNAL_SERVICE, res.status);
+    let detail = '';
+    try {
+      const err = JSON.parse(textRes)?.error;
+      detail = err?.error_data?.details || err?.error_user_msg || err?.message || '';
+    } catch { /* not JSON */ }
+    throw new AppError(
+      detail ? `Failed to send WhatsApp template message: ${detail}` : 'Failed to send WhatsApp template message',
+      ErrorType.EXTERNAL_SERVICE,
+      res.status,
+    );
   }
 
   return res.json();

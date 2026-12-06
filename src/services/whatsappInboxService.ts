@@ -162,6 +162,19 @@ export async function listConversations(params?: { limit?: number; offset?: numb
   return { conversations: hydrated, total: count ?? 0, limit, offset };
 }
 
+/** How many chats are waiting for a reply (unread > 0), across all chats, not just one page. */
+export async function countWaitingConversations(): Promise<number> {
+  const { count, error } = await supabaseAdminClient()
+    .from('whatsapp_conversations')
+    .select('id', { count: 'exact', head: true })
+    .gt('unread_count', 0);
+  if (error) {
+    logger.error('Failed to count waiting conversations', error);
+    throw new AppError('Failed to count waiting conversations', ErrorType.DATABASE, 500);
+  }
+  return count ?? 0;
+}
+
 export async function getConversation(conversationId: string) {
   const db = supabaseAdminClient();
   const { data, error } = await db

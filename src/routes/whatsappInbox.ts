@@ -14,6 +14,7 @@ import {
   recordTemplateMessage,
   getConversation,
   getMessageMediaUrl,
+  countWaitingConversations,
 } from '../services/whatsappInboxService';
 import { sendMessage, sendTemplateMessage } from '../services/whatsappService';
 
@@ -33,6 +34,13 @@ router.get(
     const search = typeof req.query.search === 'string' ? req.query.search : undefined;
     const result = await listConversations({ limit: intParam(req.query.limit), offset: intParam(req.query.offset), search });
     res.json(result);
+  })
+);
+
+router.get(
+  '/waiting-count',
+  asyncHandler(async (_req: AuthRequest, res: Response) => {
+    res.json({ count: await countWaitingConversations() });
   })
 );
 

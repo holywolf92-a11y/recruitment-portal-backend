@@ -119,8 +119,13 @@ export const WHATSAPP_INTENT_TAXONOMY: IntentDefinition[] = [
     id: 'pricing_quote',
     label: 'Pricing Quote',
     description: 'Questions about pricing, quotation, fees, commercial terms.',
-    examples: ['what are your charges', 'send quotation'],
-    patterns: [/price|pricing|quote|quotation|charges|fee|fees|commercial/i],
+    examples: ['what are your charges', 'send quotation', 'visa ki kitni fees hai'],
+    patterns: [
+      /\b(price|prices|pricing|quote|quotation|charges|fee|fees|commercial|kharcha|kharch)\b/i,
+      /\b(kitne|kitna|kitni)\s+(paise|pese|paisay|rupay|rupees|rupee|amount)\b/i,
+      /\bpaise\s+(kitne|kab|lagenge|lagen?ge|lagte)\b/i,
+      /فیس|کتنے پیسے|خرچہ/,
+    ],
   },
   {
     id: 'office_contact',
@@ -133,8 +138,20 @@ export const WHATSAPP_INTENT_TAXONOMY: IntentDefinition[] = [
     id: 'human_handoff',
     label: 'Human Handoff',
     description: 'Direct request to talk to a human, agent, support, team member.',
-    examples: ['talk to human', 'agent please', 'support'],
-    patterns: [/human|agent|support|representative|team member/i],
+    examples: ['talk to human', 'agent please', 'support', 'kisi banday se baat karayen'],
+    // Only a clear request for a person. "agent" or "support" inside a sentence ("we are a licensed
+    // agent", "I need support with my CV") used to flip the chat to human mode silently.
+    patterns: [
+      /\b(talk|speak|chat)\s+(to|with)\s+(a|an|some|your|the)?\s*(human|person|agent|representative|staff|team|someone|somebody|manager|officer|consultant)\b/i,
+      /\b(connect|transfer)\s+me\s+(to|with)\b/i,
+      /\b(real|live|actual)\s+(person|human|agent)\b/i,
+      /^(human|agent|support|representative|operator|talk to human|human please|agent please|support please)[\s.!?]*$/i,
+      /\b(call me|give me a call|call back|callback)\b/i,
+      /\b(kisi|kise)\s+(bande|banday|bandy|insan|insaan|admi|aadmi|staff)\s+(se|sy)\s+baat\b/i,
+      /\b(insan|insaan|banday|bande)\s+(se|sy)\s+baat\b/i,
+      /\b(call|phone)\s+(kar|karo|karen|karein|kr)\b/i,
+      /(کسی|انسان|بندے)\s*(سے)?\s*بات/,
+    ],
   },
   {
     id: 'application_links',
@@ -168,6 +185,8 @@ export const WHATSAPP_ESCALATION_MATRIX: EscalationMatrixEntry[] = WHATSAPP_RESP
   reason: entry.escalationReason || 'No escalation required.',
 }));
 
+const INTENT_PRIORITY: Partial<Record<WhatsAppIntentId, number>> = { human_handoff: 2, pricing_quote: 1 };
+
 export function classifyWhatsAppIntent(text: string): IntentMatch {
   const normalized = normalizeText(text);
   if (!normalized) {
@@ -186,7 +205,10 @@ export function classifyWhatsAppIntent(text: string): IntentMatch {
     }
 
     const confidence = Math.min(1, 0.35 + matchedPatterns.length * 0.25);
-    if (confidence > bestMatch.confidence) {
+    // On a tie, a request for a person or a money question wins ("kya fees hai visa ki" is about
+    // fees, not visa documents).
+    const tieWins = confidence === bestMatch.confidence && (INTENT_PRIORITY[definition.id] ?? 0) > (INTENT_PRIORITY[bestMatch.id] ?? 0);
+    if (confidence > bestMatch.confidence || tieWins) {
       bestMatch = {
         id: definition.id,
         confidence,

@@ -6,8 +6,9 @@ export type EvalScenario = {
   id: string;
   text: string;
   personCtx?: Partial<PersonContext>;
-  expectedIntent: WhatsAppIntentId;
-  expectedAction: 'deterministic' | 'ai' | 'escalate';
+  /** Optional so a scenario can check only one thing (e.g. "this must not hand off"). */
+  expectedIntent?: WhatsAppIntentId;
+  expectedAction?: 'deterministic' | 'ai' | 'escalate';
   expectedSupportLevel?: KnowledgeSupportLevel;
   expectedHumanSwitch?: boolean;
   mustInclude?: string[];
@@ -84,11 +85,11 @@ export function runGroundingEvalScenario(rawScenario: EvalScenario): EvalFailure
   });
 
   const failures: string[] = [];
-  if (decision.intentId !== rawScenario.expectedIntent) {
+  if (rawScenario.expectedIntent && decision.intentId !== rawScenario.expectedIntent) {
     failures.push(`intent expected ${rawScenario.expectedIntent} but got ${decision.intentId}`);
   }
 
-  if (decision.action !== rawScenario.expectedAction) {
+  if (rawScenario.expectedAction && decision.action !== rawScenario.expectedAction) {
     failures.push(`action expected ${rawScenario.expectedAction} but got ${decision.action}`);
   }
 

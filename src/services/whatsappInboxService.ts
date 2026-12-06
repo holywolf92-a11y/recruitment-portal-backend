@@ -1,6 +1,7 @@
 import { supabaseAdminClient } from '../config/database';
 import { AppError, ErrorType, NotFoundError, createLogger } from '../utils/errorHandling';
 import { saveInboundMediaCopy, type InboundMediaMessage } from './whatsappInboundMediaService';
+import { phoneOrFilter, samePhone } from './whatsappAssistant/phone';
 
 const logger = createLogger('WhatsAppInboxService');
 
@@ -21,6 +22,10 @@ export interface WhatsAppConversation {
   taken_over_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Migration 047. */
+  contact_type?: string | null;
+  contact_type_source?: string | null;
+  contact_type_check?: boolean | null;
 }
 
 export interface WhatsAppConversationView extends WhatsAppConversation {
@@ -57,21 +62,23 @@ function normalizePhoneDigits(value: string): string {
   return String(value || '').replace(/\D/g, '');
 }
 
+/** The candidate with exactly this number (after normalising), never one whose number merely contains it. */
 async function findCandidateByPhone(phoneNumber: string): Promise<{ id: string; name: string; phone: string | null } | null> {
   const digits = normalizePhoneDigits(phoneNumber);
   if (!digits || digits.length < 7) return null;
-
-  const key = digits.length > 10 ? digits.slice(-10) : digits;
+  const filter = phoneOrFilter('phone', phoneNumber);
+  if (!filter) return null;
 
   const db = supabaseAdminClient();
   const { data, error } = await db
     .from('candidates')
     .select('id,name,phone')
-    .ilike('phone', `%${key}%`)
-    .limit(1);
+    .or(filter)
+    .order('created_at', { ascending: false })
+    .limit(10);
 
   if (error) return null;
-  const row = (data ?? [])[0] as any;
+  const row = ((data ?? []) as any[]).find((r) => samePhone(r?.phone, phoneNumber));
   if (!row?.id) return null;
   return { id: String(row.id), name: String(row.name), phone: row.phone ?? null };
 }
@@ -115,18 +122,37 @@ async function hydrateConversations(conversations: WhatsAppConversation[]): Prom
 
 // The inbox list never needs the bot's working state (bot_flow / bot_step / bot_data),
 // which made every list request several times heavier.
-const CONVERSATION_LIST_COLUMNS =
+const BASE_LIST_COLUMNS =
   'id,phone_number,display_name,candidate_id,last_message_preview,last_message_at,last_inbound_at,unread_count,reply_mode,taken_over_by,taken_over_at,created_at,updated_at';
+// Contact type columns come with migration 047; until it has run the list works without them.
+const TYPE_LIST_COLUMNS = ',contact_type,contact_type_check,contact_type_source';
+let typeColumnsAvailable: boolean | null = null;
+
+function isMissingTypeColumn(error: any): boolean {
+  return /contact_type/i.test(String(error?.message ?? '')) || String(error?.code ?? '') === '42703';
+}
+
+export function areContactTypesAvailable(): boolean {
+  return typeColumnsAvailable !== false;
+}
 
 // Characters that would break a PostgREST `or=(...)` filter or act as wildcards.
 function cleanSearchTerm(value: string): string {
   return String(value || '').replace(/[,()%*\\:"']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
 }
 
-export type ConversationFilter = 'all' | 'unread' | 'favorites' | 'mine';
+export type ConversationFilter = 'all' | 'unread' | 'favorites' | 'mine' | 'employers' | 'agencies';
+
+/** The inbox's Employers and Agencies filters (owner, 6 Dec 2026: filters instead of named alert recipients). */
+const TYPE_FILTERS: Partial<Record<ConversationFilter, string[]>> = {
+  employers: ['employer'],
+  agencies: ['agency', 'partner'],
+};
 
 export function parseConversationFilter(value: unknown): ConversationFilter {
-  return value === 'unread' || value === 'favorites' || value === 'mine' ? value : 'all';
+  return value === 'unread' || value === 'favorites' || value === 'mine' || value === 'employers' || value === 'agencies'
+    ? value
+    : 'all';
 }
 
 const FAVORITES_TABLE = 'whatsapp_conversation_favorites';
@@ -175,15 +201,35 @@ export async function markFavorites<T extends { id: string }>(conversations: T[]
   return conversations.map((c) => ({ ...c, is_favorite: favorites.has(String(c.id)) }));
 }
 
-/** Numbers for the filter chips: chats waiting for a reply, starred, and taken over by me. */
+async function countByTypes(types: string[]): Promise<number | null> {
+  if (typeColumnsAvailable === false) return null;
+  const { count, error } = await supabaseAdminClient()
+    .from('whatsapp_conversations')
+    .select('id', { count: 'exact', head: true })
+    .in('contact_type', types);
+  if (error) {
+    if (isMissingTypeColumn(error)) {
+      typeColumnsAvailable = false;
+      return null;
+    }
+    logger.warn('Failed to count conversations by type', { err: error.message });
+    return null;
+  }
+  typeColumnsAvailable = true;
+  return count ?? 0;
+}
+
+/** Numbers for the filter chips: waiting for a reply, starred, taken over by me, employers, agencies. */
 export async function countConversationFilters(userId: string | undefined) {
   const db = supabaseAdminClient();
-  const [unreadRes, mineRes, favorites] = await Promise.all([
+  const [unreadRes, mineRes, favorites, employers, agencies] = await Promise.all([
     db.from('whatsapp_conversations').select('id', { count: 'exact', head: true }).gt('unread_count', 0),
     userId
       ? db.from('whatsapp_conversations').select('id', { count: 'exact', head: true }).eq('taken_over_by', userId)
       : Promise.resolve({ count: 0, error: null } as any),
     userId ? listFavoriteConversationIds(userId) : Promise.resolve({ ids: [], available: false }),
+    countByTypes(TYPE_FILTERS.employers!),
+    countByTypes(TYPE_FILTERS.agencies!),
   ]);
   if (unreadRes.error || mineRes.error) {
     logger.error('Failed to count conversation filters', unreadRes.error || mineRes.error);
@@ -194,6 +240,9 @@ export async function countConversationFilters(userId: string | undefined) {
     mine: mineRes.count ?? 0,
     favorites: favorites.ids.length,
     favoritesAvailable: favorites.available,
+    employers: employers ?? 0,
+    agencies: agencies ?? 0,
+    typesAvailable: employers !== null && agencies !== null,
   };
 }
 
@@ -211,21 +260,27 @@ export async function listConversations(params?: {
   const userId = params?.userId;
 
   const db = supabaseAdminClient();
-  let query = db
-    .from('whatsapp_conversations')
-    .select(CONVERSATION_LIST_COLUMNS, { count: 'exact' })
-    .order('last_message_at', { ascending: false, nullsFirst: false });
+  const typeFilter = TYPE_FILTERS[filter];
+  if (typeFilter && typeColumnsAvailable === false) return { conversations: [], total: 0, limit, offset };
+  const favoriteIds =
+    filter === 'favorites' ? (userId ? (await listFavoriteConversationIds(userId)).ids : ([] as string[])) : null;
+  if (filter === 'mine' && !userId) return { conversations: [], total: 0, limit, offset };
+  if (favoriteIds && !favoriteIds.length) return { conversations: [], total: 0, limit, offset };
 
-  if (filter === 'unread') query = query.gt('unread_count', 0);
-  if (filter === 'mine') {
-    if (!userId) return { conversations: [], total: 0, limit, offset };
-    query = query.eq('taken_over_by', userId);
-  }
-  if (filter === 'favorites') {
-    const { ids } = userId ? await listFavoriteConversationIds(userId) : { ids: [] as string[] };
-    if (!ids.length) return { conversations: [], total: 0, limit, offset };
-    query = query.in('id', ids);
-  }
+  const buildQuery = (withTypes: boolean) => {
+    let query = db
+      .from('whatsapp_conversations')
+      .select(withTypes ? BASE_LIST_COLUMNS + TYPE_LIST_COLUMNS : BASE_LIST_COLUMNS, { count: 'exact' })
+      .order('last_message_at', { ascending: false, nullsFirst: false });
+    if (filter === 'unread') query = query.gt('unread_count', 0);
+    if (filter === 'mine' && userId) query = query.eq('taken_over_by', userId);
+    if (favoriteIds) query = query.in('id', favoriteIds);
+    if (typeFilter) query = query.in('contact_type', typeFilter);
+    return query;
+  };
+
+  let query = buildQuery(typeColumnsAvailable !== false);
+  let lastSearchFilters: string[] = [];
 
   if (search) {
     // Search every conversation, not just the page on screen: number, WhatsApp name,
@@ -242,10 +297,22 @@ export async function listConversations(params?: {
       const ids = (matches ?? []).map((row: any) => String(row.id)).filter(Boolean);
       if (ids.length) filters.push(`candidate_id.in.(${ids.join(',')})`);
     }
+    lastSearchFilters = filters;
     query = query.or(filters.join(','));
   }
 
-  const { data, error, count } = await query.range(offset, offset + limit - 1);
+  let { data, error, count } = await query.range(offset, offset + limit - 1);
+
+  if (error && isMissingTypeColumn(error)) {
+    // Migration 047 has not run yet: list without contact types.
+    typeColumnsAvailable = false;
+    if (typeFilter) return { conversations: [], total: 0, limit, offset };
+    let retry = buildQuery(false);
+    if (search) retry = retry.or(lastSearchFilters.join(','));
+    ({ data, error, count } = await retry.range(offset, offset + limit - 1));
+  } else if (!error) {
+    if (typeColumnsAvailable !== false) typeColumnsAvailable = true;
+  }
 
   if (error) {
     logger.error('Failed to list conversations', error);
@@ -255,6 +322,57 @@ export async function listConversations(params?: {
   const hydrated = await hydrateConversations((data ?? []) as unknown as WhatsAppConversation[]);
   const conversations = await markFavorites(hydrated, userId);
   return { conversations, total: count ?? 0, limit, offset };
+}
+
+const STAFF_SETTABLE_TYPES = ['job_seeker', 'candidate', 'employer', 'agency', 'partner', 'staff', 'other'];
+
+/**
+ * Staff set (or clear) who a chat is with. A staff choice is final for the AI, and it is saved
+ * as feedback so wrong automatic guesses can be reviewed.
+ */
+export async function setConversationContactTypeByStaff(conversationId: string, type: string | null, staffUserId: string) {
+  if (type !== null && !STAFF_SETTABLE_TYPES.includes(type)) {
+    throw new AppError('Unknown contact type', ErrorType.VALIDATION, 400);
+  }
+  const db = supabaseAdminClient();
+  const { data: before, error: readError } = await db
+    .from('whatsapp_conversations')
+    .select('id,contact_type,contact_type_source')
+    .eq('id', conversationId)
+    .maybeSingle();
+  if (readError) {
+    if (isMissingTypeColumn(readError)) throw new AppError('Contact types are not set up yet (migration 047)', ErrorType.VALIDATION, 503);
+    throw new AppError('Failed to load conversation', ErrorType.DATABASE, 500);
+  }
+  if (!before) throw new NotFoundError('Conversation');
+
+  const { data, error } = await db
+    .from('whatsapp_conversations')
+    .update({
+      contact_type: type,
+      contact_type_source: type ? 'staff' : 'none',
+      contact_type_confidence: type ? 1 : null,
+      contact_type_check: false,
+    })
+    .eq('id', conversationId)
+    .select('*')
+    .single();
+  if (error || !data) throw new AppError('Failed to update contact type', ErrorType.DATABASE, 500);
+
+  const previous = (before as any).contact_type ?? null;
+  if (previous !== type) {
+    const { error: feedbackError } = await db.from('wa_ai_feedback').insert({
+      conversation_id: conversationId,
+      kind: 'contact_type',
+      ai_value: previous ? `${previous} (${(before as any).contact_type_source || 'none'})` : null,
+      staff_value: type,
+      staff_user_id: staffUserId,
+    });
+    if (feedbackError) logger.warn('Failed to save contact type feedback (non-fatal)', { err: feedbackError.message });
+  }
+
+  const [hydrated] = await hydrateConversations([data as WhatsAppConversation]);
+  return hydrated;
 }
 
 /** How many chats are waiting for a reply (unread > 0), across all chats, not just one page. */

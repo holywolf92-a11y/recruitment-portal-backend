@@ -5,6 +5,9 @@ import { PUBLIC_JOBS_URL, resolveFrontendUrl } from '../utils/publicUrl';
 import { classifyWhatsAppIntent, getEscalationMatrixEntry, getIntentMatrixEntry, resolveIntentAction, type WhatsAppIntentId } from './whatsappIntentService';
 import { assessFalishaKnowledgeSupport, buildFalishaKnowledgeContext, type KnowledgeSupportLevel } from './falishaKnowledgeBaseService';
 import { SOCIAL_LINKS } from '../config/socialLinks';
+import { detectLanguage, languageForPhone, OFFICE_HOURS_EN, type ReplyLanguage } from './whatsappAssistant/language';
+import { handoffNoticeText, OFFICE_ADDRESS, OFFICE_MAP_URL, type HandoffReason } from './whatsappAssistant/messages';
+import { phoneOrFilter, samePhone } from './whatsappAssistant/phone';
 
 const logger = createLogger('WhatsAppAIService');
 const FRONTEND_URL = resolveFrontendUrl(process.env.FRONTEND_URL || process.env.PUBLIC_FRONTEND_URL || undefined);
@@ -14,8 +17,23 @@ const SUPPORT_EMAIL = 'cv@falishamanpower.com';
 const EMPLOYER_SUPPORT_PHONE = '+923303333335';
 const SUPPORT_WHATSAPP = '+923300491387';
 function supportPhoneLine(role: AIUserRole): string {
-  return role === 'employer' ? `Phone: ${EMPLOYER_SUPPORT_PHONE}` : `WhatsApp: ${SUPPORT_WHATSAPP}`;
+  return role === 'employer' ? `Phone (Raja Abid): ${EMPLOYER_SUPPORT_PHONE}` : `WhatsApp: ${SUPPORT_WHATSAPP}`;
 }
+
+/** Address, hours and the right number. Owner-confirmed hours: Mon–Sat 9am–6pm, Sunday closed. */
+function buildOfficeContactReply(role: AIUserRole): string {
+  return [
+    '📍 *Falisha Manpower Enterprises*',
+    OFFICE_ADDRESS,
+    `🗺 ${OFFICE_MAP_URL}`,
+    `🕘 ${OFFICE_HOURS_EN}`,
+    supportPhoneLine(role),
+    `Email: ${SUPPORT_EMAIL}`,
+  ].join('\n');
+}
+
+const DEFAULT_REPLY_MODEL = 'gpt-4o-mini';
+const AI_ATTEMPT_TIMEOUT_MS = 12_000;
 
 export type AIUserRole = 'candidate' | 'employer' | 'partner' | null;
 
@@ -116,16 +134,11 @@ function buildProfileContextClarification(intentId: WhatsAppIntentId, personCtx:
 
 function buildUnsupportedFactReply(intentId: WhatsAppIntentId, personCtx: PersonContext, supportLevel: KnowledgeSupportLevel): string {
   if (intentId === 'office_contact') {
-    return [
-      'I can confirm these verified Falisha Manpower Enterprises contact details:',
-      `Email: ${SUPPORT_EMAIL}`,
-      supportPhoneLine(personCtx.role),
-      'I cannot verify an office address or business hours from the current verified data.',
-    ].join('\n');
+    return buildOfficeContactReply(personCtx.role);
   }
 
   if (intentId === 'pricing_quote') {
-    return 'I cannot verify pricing or commercial terms in chat. Our team will provide the formal quotation directly.';
+    return 'Charges depend on the job category, so our team will confirm the exact terms in this chat.';
   }
 
   if (personCtx.role === 'candidate') {
@@ -232,32 +245,25 @@ function buildDeterministicReply(intentId: WhatsAppIntentId, context: WhatsAppCo
         'For exact payout details, use your partner dashboard or ask the partnership team.',
       ].join('\n');
     case 'office_contact':
-      return [
-        '📞 *Verified Falisha Manpower Enterprises contact details*',
-        `Email: ${SUPPORT_EMAIL}`,
-        supportPhoneLine(personCtx.role),
-        'I cannot verify an office address or business hours from the current verified data.',
-      ].join('\n');
+      return buildOfficeContactReply(personCtx.role);
     default:
       return null;
   }
 }
 
-function buildEscalationReply(intentId: WhatsAppIntentId, personCtx: PersonContext): string {
-  if (intentId === 'human_handoff') {
-    return 'I understand. A team member can take over this conversation for you.';
-  }
+/** Why a chat is handed to staff, for the notice the customer gets. */
+function handoffReasonFor(intentId: WhatsAppIntentId, personCtx: PersonContext, text: string): HandoffReason {
+  if (intentId !== 'pricing_quote') return 'asked_for_person';
+  if (personCtx.role === 'employer') return 'employer_commercial';
+  if (personCtx.role === 'candidate' || personCtx.role === 'partner') return 'fees';
+  // Unknown sender: only clearly-employer wording gets the business reply. Job seekers also
+  // say "charges" ("charges kitne hain"), so that word alone stays on the fees reply.
+  return /\b(quotation|quote|per worker|workers|commercial terms|manpower supply|labour supply)\b/i.test(text) ? 'employer_commercial' : 'fees';
+}
 
-  if (intentId === 'pricing_quote') {
-    return 'Pricing and commercial quotations should be handled by the human team. Our team will provide the formal quotation directly.';
-  }
-
-  const entry = getIntentMatrixEntry(intentId);
-  if (entry.escalationReason) {
-    return `${entry.escalationReason} Please share your name and registered email if you want the team to follow up faster.`;
-  }
-
-  return buildFallbackReply(personCtx);
+/** Reply language: the turn's own choice if given, else the message itself, else the phone's country. */
+function replyLanguageFor(context: WhatsAppConversationContext): ReplyLanguage {
+  return context.replyLanguage ?? detectLanguage(context.text) ?? languageForPhone(context.from);
 }
 
 export function decideWhatsAppReply(context: WhatsAppConversationContext): WhatsAppReplyDecision {
@@ -308,12 +314,16 @@ export function decideWhatsAppReply(context: WhatsAppConversationContext): Whats
   }
 
   if (action === 'escalate') {
+    // Never a silent hand-off: the customer is told the team will reply in this chat (and when,
+    // if the office is closed), and the caller alerts staff.
+    const handoffReason = handoffReasonFor(intent.id, personCtx, context.text);
     return {
-      reply: buildEscalationReply(intent.id, personCtx),
+      reply: handoffNoticeText(handoffReason, replyLanguageFor(context)),
       intentId: intent.id,
       action,
       shouldSwitchToHuman: escalation.autoSwitchToHuman,
       escalationReason: escalation.reason,
+      handoffReason,
     };
   }
 
@@ -345,48 +355,28 @@ export function decideWhatsAppReply(context: WhatsAppConversationContext): Whats
   };
 }
 
-const CONTACT_BLOCK = `Dear Valued Customer,
-
-For any information or assistance, please feel free to contact us:
-
-📞 0300-5547806
-📞 0300-5787762
-📞 051-4927145-6
-📧 cv@falishamanpower.com
-
-📍 Office No. 10, 11 & 12, 1st Floor, Umer Farooq Plaza, Murree Road, Chandni Chowk, Rawalpindi, Pakistan
-Near Mezan Bank
-🗺 https://maps.app.goo.gl/bA7XTJzFKaRb9BgB8
-
-We are always here to assist you.
-
-Best regards,
-Falisha Manpower Enterprises Team`;
-
-function buildFallbackReply(personCtx: PersonContext): string {
-  if (personCtx.role === 'candidate') {
-    return `I can help with your application status, required documents, profile link, or current jobs. If you need further assistance:\n\n${CONTACT_BLOCK}`;
-  }
-  if (personCtx.role === 'employer') {
-    return `I can help with your hiring request status, employer dashboard, or recruitment process. If you need further assistance:\n\n${CONTACT_BLOCK}`;
-  }
-  if (personCtx.role === 'partner') {
-    return `I can help with your partner application status or dashboard access. If you need further assistance:\n\n${CONTACT_BLOCK}`;
-  }
-  return [
-    'Welcome to Falisha Manpower Enterprises.',
-    `Job Seeker: ${FRONTEND_URL}/apply/candidate`,
-    `Employer: ${FRONTEND_URL}/apply/employer`,
-    `Partner: ${FRONTEND_URL}/apply/partner`,
-    '',
-    CONTACT_BLOCK,
-  ].join('\n');
-}
 
 /**
  * Resolve a person's full record from Supabase by phone number.
  * Priority: users table (role) → candidates → employer_leads → partner_applications
  */
+/**
+ * Newest row whose phone is the same number as `phone` (exact after normalising), so a stored
+ * number that merely contains the sender's digits no longer matches the wrong person.
+ */
+async function findLatestByPhone(table: string, column: string, select: string, phone: string): Promise<any | null> {
+  const filter = phoneOrFilter(column, phone);
+  if (!filter) return null;
+  const { data, error } = await supabaseAdminClient()
+    .from(table)
+    .select(`${select}, ${column}`)
+    .or(filter)
+    .order('created_at', { ascending: false })
+    .limit(10);
+  if (error) throw error;
+  return ((data as any[]) || []).find((row) => samePhone(row?.[column], phone)) ?? null;
+}
+
 export async function resolvePersonContext(phone: string): Promise<PersonContext> {
   const db = supabaseAdminClient();
 
@@ -413,17 +403,14 @@ export async function resolvePersonContext(phone: string): Promise<PersonContext
   // ── 2. Candidate ────────────────────────────────────────────────────────────
   if (!appUserRole || appUserRole === 'candidate') {
     try {
-      const { data } = await db
-        .from('candidates')
-        .select(
-          'name, status, position, nationality, country_of_interest, experience_years, ' +
+      const data = await findLatestByPhone(
+        'candidates',
+        'phone',
+        'name, status, position, nationality, country_of_interest, experience_years, ' +
           'cv_received, passport_received, cnic_received, visa_received, ' +
           'skills, education, previous_employment, candidate_code, source',
-        )
-        .or(`phone.eq.${e164},phone.ilike.%${digits}%`)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
+        phone,
+      );
 
       if (data) {
         return {
@@ -448,13 +435,12 @@ export async function resolvePersonContext(phone: string): Promise<PersonContext
   // ── 3. Employer ─────────────────────────────────────────────────────────────
   if (!appUserRole || appUserRole === 'employer') {
     try {
-      const { data } = await db
-        .from('employer_leads')
-        .select('contact_name, company_name, professions, quantity, country, city, status')
-        .or(`phone_number.eq.${e164},phone_number.ilike.%${digits}%`)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
+      const data = await findLatestByPhone(
+        'employer_leads',
+        'phone_number',
+        'contact_name, company_name, professions, quantity, country, city, status',
+        phone,
+      );
 
       if (data) {
         return {
@@ -474,13 +460,12 @@ export async function resolvePersonContext(phone: string): Promise<PersonContext
   // ── 4. Partner ──────────────────────────────────────────────────────────────
   if (!appUserRole || appUserRole === 'partner') {
     try {
-      const { data } = await db
-        .from('partner_applications')
-        .select('applicant_name, company_name, city_country, district, partner_type, status')
-        .or(`phone_number.eq.${e164},phone_number.ilike.%${digits}%`)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
+      const data = await findLatestByPhone(
+        'partner_applications',
+        'phone_number',
+        'applicant_name, company_name, city_country, district, partner_type, status',
+        phone,
+      );
 
       if (data) {
         return {
@@ -507,53 +492,31 @@ function buildSystemPrompt(ctx: PersonContext, botFlow?: string | null, knowledg
   const nameRef = firstName ? `Their name is ${ctx.name}.` : '';
   const globalPolicy = `
 # Identity
-You are Falisha Manpower Enterprises' WhatsApp customer support assistant.
+You are the WhatsApp AI assistant of Falisha Manpower Enterprises, an overseas recruitment company in Rawalpindi, Pakistan. You are an AI, not a person: if asked, say so, and never claim to be human. You speak as a woman (Urdu: "rahi hoon", "karti hoon", "dungi").
+
+# Language
+- Reply in the language and script of the customer's latest message: Roman Urdu -> Roman Urdu, Urdu script -> Urdu script, English -> English. Never answer Roman Urdu or Urdu in English.
 
 # Response policy
-- Answer the user's exact question first.
-- Keep replies concise, practical, and WhatsApp-friendly.
-- Prefer 1-3 short paragraphs or short bullet-style lines.
+- Answer the customer's exact question first. 1-3 short lines, under 50 words. Plain WhatsApp text.
 - If the user asks for a link, return the exact link directly.
 - If the user asks for status, use only the supplied account context.
-- If account data is missing, ask one specific clarifying question instead of giving a vague fallback.
-- Never invent prices, timelines, approvals, placements, or legal claims.
-- If a business fact is not explicitly present in the verified knowledge block or account context, say you cannot verify it.
-- Do not infer office address, office hours, pricing, commission amounts, or status details from general wording.
-- Never say "our team will get back to you shortly" unless the issue truly requires human review.
-- If human escalation is necessary, explain why in one sentence.
+- If account data is missing, ask one specific question instead of giving a vague fallback.
+- Never invent prices, timelines, approvals, placements, visa or interview dates, or legal claims.
+- Money: never state any fee, cost or amount. Fees depend on the job category and only the team can confirm them. Never ask for money or bank details.
+- If a business fact is not in the verified knowledge block or account context, say the team will confirm it. Do not guess.
+- If the customer already sent their CV, never ask for it again.
 
-# Escalate only for
-- Legal or compliance matters
-- Pricing negotiation or custom commercial terms
-- Manual account recovery that cannot be solved with a link or guidance
-- A question that cannot be answered from the available account context
-
-# When escalating or when you cannot answer
-Always end your reply with the following contact block exactly as written (do not modify it):
-
-Dear Valued Customer,
-
-For any information or assistance, please feel free to contact us:
-
-📞 0300-5547806
-📞 0300-5787762
-📞 051-4927145-6
-📧 cv@falishamanpower.com
-
-📍 Office No. 10, 11 & 12, 1st Floor, Umer Farooq Plaza, Murree Road, Chandni Chowk, Rawalpindi, Pakistan
-Near Mezan Bank
-🗺 https://maps.app.goo.gl/bA7XTJzFKaRb9BgB8
-
-We are always here to assist you.
-
-Best regards,
-Falisha Manpower Enterprises Team
+# Office facts (verified)
+- Office: ${OFFICE_ADDRESS}. Map: ${OFFICE_MAP_URL}
+- Office hours: ${OFFICE_HOURS_EN}
+- Employers who want to hire workers: Raja Abid, direct phone ${EMPLOYER_SUPPORT_PHONE}.
+- Everyone else: this WhatsApp chat is the right place; the team replies here.
+- Give these only when they help or are asked for. Never paste a long contact block or sign your messages.
 
 # Style
-- Sound like an experienced support agent at an international recruitment company.
-- Be calm, direct, and useful.
-- Do not over-apologize.
-- Do not use filler.
+- Polite and warm, like an experienced Pakistani recruitment receptionist ("ji", "aap", "shukriya").
+- Calm, direct and useful. No filler, no over-apologising.
 `;
 
   const knowledgeBlock = knowledgeContext
@@ -584,16 +547,14 @@ ${profile.length ? profile.map(l => `• ${l}`).join('\n') : '• Profile not ye
 
 Your responsibilities:
 - Answer questions about their application status, next steps, and required documents
-- If their CV is not received, encourage them to send it
-- If the status is "Applied", tell them a consultant will review within 48 hours
-- If the status is "Shortlisted", congratulate them and say a team member will contact them
-- Guide them to apply online at falishajobs.com/apply/candidate if not registered
+- If their CV is not received, ask them to send it here as a PDF
+- If the status is "Shortlisted", congratulate them and say the team will contact them with the next step
 - Keep replies warm, encouraging, and concise (2-3 sentences max for WhatsApp)
 
 Rules:
-- Never charge money — this service is free for job seekers
-- Don't guarantee a placement or invent statuses not shown above
-- If profile data is insufficient, ask one focused follow-up question or offer the correct portal link`;
+- Never state a fee or amount (fees depend on the job category; the team confirms them)
+- Don't guarantee a placement, a date or a visa, and don't invent statuses not shown above
+- If profile data is insufficient, ask one focused follow-up question`;
   }
 
   // ── Employer prompt ─────────────────────────────────────────────────────────
@@ -618,12 +579,11 @@ ${profile.length ? profile.map(l => `• ${l}`).join('\n') : '• Account not ye
 Your responsibilities:
 - Reference their specific hiring requirement when relevant (professions, quantity, country)
 - Explain the recruitment process: sourcing → screening → interviews → visa → deployment
-- If their lead status is "new", confirm their requirement is received and the team will follow up
-- Guide them to the Employer Dashboard at falishajobs.com/employer/dashboard
+- If their lead status is "new", confirm their requirement is with the business team and give Raja Abid's direct line once
 - Keep replies professional, confident, and concise (2-4 sentences max for WhatsApp)
 
 Rules:
-- Never quote exact prices — say "our team will provide a formal quotation"
+- Never quote prices or terms — charges depend on the job category; the business team confirms them
 - Don't invent statuses or timelines beyond what's in the profile above
 - Escalate only complex legal, compliance, or custom commercial questions`;
   }
@@ -667,11 +627,10 @@ You are a professional recruitment assistant at Falisha Manpower Enterprises, Pa
 You are speaking with a new contact. We don't have their profile on record yet.
 
 Your responsibilities:
-- Welcome them warmly and ask if they are a Job Seeker, an Employer, or a Recruitment Partner
-- Direct them to the right application page based on their answer:
-  • Job Seeker: falishajobs.com/apply/candidate
-  • Employer: falishajobs.com/apply/employer
-  • Partner Agent: falishajobs.com/apply/partner
+- Greet them back, say in a few words that you are Falisha's AI assistant, and find out what they need. If they already said it, skip that question.
+- Job seekers: ask their trade and preferred country, and ask them to send their CV here as a PDF (or apply at ${FRONTEND_URL}/apply/candidate).
+- Employers who need workers: ask for the company, country and the trades with numbers here in the chat (no web form), and give Raja Abid's direct line ${EMPLOYER_SUPPORT_PHONE}.
+- Agencies and partners: ${FRONTEND_URL}/apply/partner
 - Keep the reply brief and friendly (2-3 sentences max for WhatsApp)`;
 }
 
@@ -682,6 +641,8 @@ export interface WhatsAppConversationContext {
   botFlow?: string | null;
   messageHistory?: Array<{ role: 'user' | 'assistant'; content: string }>;
   conversationId?: string | null;
+  /** Language chosen for the whole turn (burst); detected from `text` when absent. */
+  replyLanguage?: ReplyLanguage;
   // legacy fields kept for callers that have not yet migrated
   role?: AIUserRole;
   userName?: string | null;
@@ -693,96 +654,138 @@ export interface WhatsAppReplyDecision {
   action: 'deterministic' | 'ai' | 'escalate';
   shouldSwitchToHuman: boolean;
   escalationReason?: string;
+  /** Set when the chat goes to staff: which notice the customer got. */
+  handoffReason?: HandoffReason;
+}
+
+export interface GeneratedWhatsAppReply {
+  reply: string;
+  /** False when OpenAI could not produce an answer; `reply` is then the "team will reply" line. */
+  ok: boolean;
+  decision: WhatsAppReplyDecision;
+  replyLanguage: ReplyLanguage;
+  model: string | null;
+  fallbackUsed: boolean;
+  usage: { input: number; cached: number; output: number } | null;
+  latencyMs: number;
+  error: string | null;
+}
+
+function isReasoningModel(model: string): boolean {
+  return /^(gpt-5|gpt-6|o\d)/i.test(model);
+}
+
+async function callOpenAiOnce(apiKey: string, model: string, messages: Array<{ role: string; content: string }>) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_ATTEMPT_TIMEOUT_MS);
+  try {
+    const body: Record<string, unknown> = { model, messages };
+    if (isReasoningModel(model)) {
+      body.max_completion_tokens = 1500;
+    } else {
+      body.max_tokens = 200;
+      body.temperature = 0.25;
+    }
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const errorText = await response.text();
+      return { reply: null, usage: null, error: `HTTP ${response.status}: ${errorText.substring(0, 200)}` };
+    }
+    const data: any = await response.json();
+    const reply = String(data?.choices?.[0]?.message?.content ?? '').trim();
+    const u = data?.usage || {};
+    const usage = {
+      input: Number(u.prompt_tokens) || 0,
+      cached: Number(u.prompt_tokens_details?.cached_tokens) || 0,
+      output: Number(u.completion_tokens) || 0,
+    };
+    return { reply: reply || null, usage, error: reply ? null : 'empty reply' };
+  } catch (err) {
+    const aborted = err instanceof Error && err.name === 'AbortError';
+    return { reply: null, usage: null, error: aborted ? `timeout after ${AI_ATTEMPT_TIMEOUT_MS} ms` : err instanceof Error ? err.message : String(err) };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
- * Generate an AI-powered reply to WhatsApp messages using OpenAI
+ * The reply for one customer turn, with what happened (model, tokens, errors) for the
+ * decision log. When OpenAI fails it tries the fallback model once; if that fails too the
+ * customer gets an honest "the team will reply here" line — never the old bare contact block.
  */
-export async function generateWhatsAppReply(context: WhatsAppConversationContext): Promise<string> {
+export async function generateWhatsAppReplyDetailed(context: WhatsAppConversationContext): Promise<GeneratedWhatsAppReply> {
+  const startedAt = Date.now();
+  const personCtx: PersonContext = context.personCtx ?? { role: context.role ?? null, name: context.userName ?? null };
+  const replyLanguage = replyLanguageFor(context);
+  const decision = decideWhatsAppReply({ ...context, personCtx, replyLanguage });
+  const base = { decision, replyLanguage, fallbackUsed: false, usage: null, model: null, error: null };
+
+  if (decision.action !== 'ai' && decision.reply) {
+    return { ...base, reply: decision.reply, ok: true, latencyMs: Date.now() - startedAt };
+  }
+
   const apiKey = process.env.OPENAI_API_KEY;
-
   if (!apiKey) {
-    logger.warn('OPENAI_API_KEY not configured, returning default response');
-    return 'Thank you for your message. Our team will get back to you shortly.';
+    logger.warn('OPENAI_API_KEY not configured; sending the "team will reply" line');
+    return { ...base, reply: handoffNoticeText('ai_failed', replyLanguage), ok: false, error: 'OPENAI_API_KEY missing', latencyMs: Date.now() - startedAt };
   }
 
-  try {
-    // Prefer richer personCtx; fall back to legacy role/userName
-    const personCtx: PersonContext = context.personCtx ?? {
-      role: context.role ?? null,
-      name: context.userName ?? null,
-    };
+  const knowledgeContext = buildFalishaKnowledgeContext({
+    query: context.text,
+    role: personCtx.role || 'all',
+    intentId: decision.intentId,
+    limit: 3,
+  });
+  const systemPrompt = buildSystemPrompt(personCtx, context.botFlow, knowledgeContext);
+  const messages = [
+    { role: 'system', content: systemPrompt },
+    ...(context.messageHistory || []).map((msg) => ({ role: msg.role, content: msg.content })),
+    { role: 'user', content: context.text },
+  ];
 
-    const decision = decideWhatsAppReply({ ...context, personCtx });
-    if (decision.action !== 'ai' && decision.reply) {
-      return decision.reply;
+  const primary = (process.env.WHATSAPP_OPENAI_MODEL || process.env.OPENAI_MODEL || DEFAULT_REPLY_MODEL).trim();
+  const fallback = (process.env.WHATSAPP_OPENAI_FALLBACK_MODEL || DEFAULT_REPLY_MODEL).trim();
+  const errors: string[] = [];
+  for (const [index, model] of [primary, fallback].entries()) {
+    const attempt = await callOpenAiOnce(apiKey, model, messages);
+    if (attempt.reply) {
+      logger.info('Generated AI reply', { from: context.from, model, fallback: index > 0, replyLength: attempt.reply.length });
+      return {
+        ...base,
+        reply: attempt.reply,
+        ok: true,
+        model,
+        fallbackUsed: index > 0,
+        usage: attempt.usage,
+        error: errors.length ? errors.join(' | ') : null,
+        latencyMs: Date.now() - startedAt,
+      };
     }
-
-    const knowledgeContext = buildFalishaKnowledgeContext({
-      query: context.text,
-      role: personCtx.role || 'all',
-      intentId: decision.intentId,
-      limit: 3,
-    });
-
-    const systemPrompt = buildSystemPrompt(personCtx, context.botFlow, knowledgeContext);
-
-    const messages = [
-      { role: 'system', content: systemPrompt },
-      ...(context.messageHistory || []).map(msg => ({
-        role: msg.role,
-        content: msg.content
-      })),
-      { role: 'user', content: context.text }
-    ];
-
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: process.env.WHATSAPP_OPENAI_MODEL || process.env.OPENAI_MODEL || 'gpt-4o-nano',
-        messages,
-        max_tokens: 150,
-        temperature: 0.25,
-      }),
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      logger.error('OpenAI API request failed', { 
-        status: response.status, 
-        error: errorText.substring(0, 200) 
-      });
-      return CONTACT_BLOCK;
-    }
-
-    const data = await response.json();
-    const reply = data.choices?.[0]?.message?.content?.trim();
-
-    if (!reply) {
-      logger.warn('OpenAI returned empty response');
-      return buildFallbackReply(personCtx);
-    }
-
-    logger.info('Generated AI reply', { 
-      from: context.from, 
-      messageLength: context.text.length,
-      replyLength: reply.length 
-    });
-
-    return reply;
-
-  } catch (error) {
-    logger.error('Error generating AI reply', { 
-      error: error instanceof Error ? error.message : 'Unknown error',
-      from: context.from 
-    });
-    return buildFallbackReply(context.personCtx ?? { role: context.role ?? null, name: context.userName ?? null });
+    errors.push(`${model}: ${attempt.error}`);
+    logger.error('OpenAI reply attempt failed', { model, attempt: index + 1, error: attempt.error });
   }
+
+  return {
+    ...base,
+    reply: handoffNoticeText('ai_failed', replyLanguage),
+    ok: false,
+    model: fallback,
+    fallbackUsed: true,
+    error: errors.join(' | '),
+    latencyMs: Date.now() - startedAt,
+  };
 }
+
+/** Text-only wrapper kept for older callers. */
+export async function generateWhatsAppReply(context: WhatsAppConversationContext): Promise<string> {
+  return (await generateWhatsAppReplyDetailed(context)).reply;
+}
+
 
 /**
  * Determine if a message should get an automated AI reply

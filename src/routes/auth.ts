@@ -789,21 +789,94 @@ router.get('/partners', authenticate, async (req: AuthRequest, res) => {
       }
     }
 
-    const result = partners.map((p: any) => ({
-      id: p.id,
-      email: p.email,
-      name: p.name,
-      role: 'partner',
-      phone: p.phone,
-      status: p.status,
-      created_at: p.created_at,
-      candidateCount: countMap[p.id] || 0,
-    }));
+    // 3. Their partner applications (newest per user): approval status, type, company.
+    const applicationByUser = new Map<string, any>();
+    if (partnerIds.length > 0) {
+      const { data: apps, error: appsError } = await db
+        .from('partner_applications')
+        .select('id, user_id, status, partner_type, company_name, city_country, created_at')
+        .in('user_id', partnerIds)
+        .order('created_at', { ascending: false });
+      if (!appsError) {
+        for (const app of apps || []) {
+          if (app.user_id && !applicationByUser.has(String(app.user_id))) applicationByUser.set(String(app.user_id), app);
+        }
+      }
+    }
+
+    const result = partners.map((p: any) => {
+      const app = applicationByUser.get(String(p.id));
+      return {
+        id: p.id,
+        email: p.email,
+        name: p.name,
+        role: 'partner',
+        phone: p.phone,
+        status: p.status,
+        created_at: p.created_at,
+        candidateCount: countMap[p.id] || 0,
+        applicationId: app?.id ?? null,
+        applicationStatus: app?.status ?? null,
+        partnerType: app?.partner_type ?? null,
+        companyName: app?.company_name ?? null,
+        cityCountry: app?.city_country ?? null,
+      };
+    });
 
     return res.json({ partners: result });
   } catch (error: any) {
     console.error('Error fetching partners:', error);
     return res.status(500).json({ error: error.message || 'Failed to fetch partners' });
+  }
+});
+
+/**
+ * Approve a partner. Nothing set partner_applications.status to "approved" before, so the CV
+ * parser's trusted-partner check (CVs a partner sends are filed under that partner) never fired.
+ */
+router.post('/partners/:userId/approve', authenticate, async (req: AuthRequest, res) => {
+  try {
+    if (req.user?.role !== 'admin') {
+      return res.status(403).json({ error: 'Admins only' });
+    }
+    const { userId } = req.params;
+    const db = supabaseAdminClient();
+
+    const { data: partnerUser, error: userError } = await db
+      .from('users')
+      .select('id, role')
+      .eq('id', userId)
+      .maybeSingle();
+    if (userError) throw userError;
+    if (!partnerUser || partnerUser.role !== 'partner') {
+      return res.status(404).json({ error: 'Partner not found' });
+    }
+
+    const { data: app, error: appError } = await db
+      .from('partner_applications')
+      .select('id, status')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (appError) throw appError;
+    if (!app) {
+      return res.status(404).json({ error: 'This partner has no partner application to approve' });
+    }
+
+    const { data: updated, error: updateError } = await db
+      .from('partner_applications')
+      .update({ status: 'approved', updated_at: new Date().toISOString() })
+      .eq('id', app.id)
+      .select('id, status')
+      .single();
+    if (updateError) throw updateError;
+
+    console.log(`[Partners] Partner application ${app.id} approved by ${req.user?.id} (was ${app.status})`);
+    return res.json({ applicationId: updated.id, applicationStatus: updated.status });
+  } catch (error: any) {
+    console.error('Error approving partner:', error);
+    return res.status(500).json({ error: error.message || 'Failed to approve partner' });
   }
 });
 

@@ -146,6 +146,12 @@ try {
         .catch((err) => logger.error('Lead sweep scheduler failed to start', err));
     }).catch((err) => logger.error('Failed to load lead sweep scheduler', err));
 
+    // WhatsApp automatic replies: one per customer turn, after a short wait for the rest of a
+    // burst. Runs here (not in the worker service) so it deploys with the API. WHATSAPP_TURN_WORKER=off stops it.
+    import('./services/whatsappAssistant/turnService').then(({ startWhatsAppTurnWorker }) => {
+      logger.info('WhatsApp turn worker', { started: startWhatsAppTurnWorker() });
+    }).catch((err) => logger.error('Failed to start WhatsApp turn worker', err));
+
     // WhatsApp bridge disconnect monitor — emails admin when any account goes offline
     import('./workers/whatsappMonitorWorker').then(({ startWhatsAppMonitor }) => {
       startWhatsAppMonitor();

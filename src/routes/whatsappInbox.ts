@@ -23,6 +23,7 @@ import {
   markFavorites,
   parseConversationFilter,
   setConversationFavorite,
+  setConversationContactTypeByStaff,
 } from '../services/whatsappInboxService';
 import { sendMessage, sendTemplateMessage } from '../services/whatsappService';
 import {
@@ -119,6 +120,18 @@ router.delete(
   '/conversations/:id/favorite',
   asyncHandler(async (req: AuthRequest, res: Response) => {
     res.json(await setConversationFavorite(req.user!.id, req.params.id, false));
+  })
+);
+
+// Who the chat is with (Employers / Agencies filters). Body: { type: "employer" | … | null }.
+router.patch(
+  '/conversations/:id/type',
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    const raw = req.body?.type;
+    const type = raw === null || raw === '' || raw === undefined ? null : String(raw);
+    const updated = await setConversationContactTypeByStaff(req.params.id, type, req.user!.id);
+    const [withFavorite] = await markFavorites([updated], req.user?.id);
+    res.json(withFavorite);
   })
 );
 

@@ -10,18 +10,16 @@ import {
   validateWebhookToken,
   sendMessage
 } from '../services/whatsappService';
-import { decideWhatsAppReply, generateWhatsAppReply, shouldReplyWithAI, resolvePersonContext } from '../services/whatsappAIService';
 import { AppError, ErrorType } from '../utils/errorHandling';
 import {
   recordInboundMessage,
   recordOutboundMessage,
   updateMessageStatus,
-  listMessages,
 } from '../services/whatsappInboxService';
 import { whatsappMediaQueue } from '../config/queue';
 import { handleBotMessageFrom, BotIncoming } from '../services/whatsappBotService';
-import { getBotState } from '../services/whatsappBotStateService';
 import { notifyStaffOfInboundWhatsApp } from '../services/staffPushService';
+import { scheduleWhatsAppTurn } from '../services/whatsappAssistant/turnService';
 
 /** Extract interactive button/list selection from the raw webhook payload. */
 function extractInteractiveData(body: any): { id: string; title: string } {
@@ -341,6 +339,7 @@ router.post(
     const effectiveFrom = messageData.effectiveFrom || messageData.from;
 
     let conversationForReply: { id: string; phone_number: string; reply_mode: 'ai' | 'human' } | null = null;
+    let inboundRowId: string | null = null;
     if (effectiveFrom) {
       try {
         const recorded = await recordInboundMessage({
@@ -360,6 +359,7 @@ router.post(
           return res.status(200).json({ status: 'duplicate' });
         }
         conversationForReply = recorded.conversation;
+        inboundRowId = recorded.message?.id ?? null;
         // Phone alert for staff (Falisha Manpower Enterprises app). Not for the retired number or bridge
         // forwards: staff cannot reply to those from the live number.
         if (!isRetiredNumber && !messageData.bridgeMetadata) {
@@ -586,126 +586,34 @@ router.post(
       }
     }
 
-    // Generate AI reply for text messages (but not for CV/document uploads)
-    // Only when conversation is in AI mode and the bot did not handle the message.
-    if (!botHandledMessage && conversationForReply?.reply_mode === 'ai' && shouldReplyWithAI(messageData)) {
+    // ── Automatic reply: one per customer turn ───────────────────────────────
+    // Text and files the bot did not handle go to the turn queue: it waits a few seconds for
+    // the rest of a burst, then answers everything at once (files get an acknowledgement).
+    // Nothing slow happens here any more, so Meta gets its 200 straight away.
+    const REPLYABLE_TYPES = new Set(['text', 'document', 'image', 'audio', 'voice', 'video']);
+    const isReplyable = REPLYABLE_TYPES.has(String(messageData.type || '')) && (messageData.type !== 'text' || !!String(messageData.text || '').trim());
+    if (
+      !botHandledMessage &&
+      conversationForReply?.reply_mode === 'ai' &&
+      conversationForReply.id &&
+      !messageData.bridgeMetadata &&
+      isReplyable
+    ) {
       try {
-        let messageHistory: Array<{ role: 'user' | 'assistant'; content: string }> = [];
-        if (conversationForReply?.id) {
-          try {
-            const history = await listMessages(conversationForReply.id, { limit: 10 });
-            const recent = history.messages
-              .filter((message) => message.message_type === 'text' && !!message.body)
-              .filter((message) => {
-                const body = String(message.body || '').trim();
-                return body && !body.startsWith('[buttons]') && !body.startsWith('[list]') && !body.startsWith('[template:');
-              })
-              .slice(-8)
-              .map((message) => ({
-                role: message.direction === 'inbound' ? 'user' as const : 'assistant' as const,
-                content: String(message.body || '').trim(),
-              }));
-
-            const currentText = String(messageData.text || '').trim();
-            if (recent.length > 0) {
-              const last = recent[recent.length - 1];
-              if (last.role === 'user' && last.content === currentText) {
-                recent.pop();
-              }
-            }
-            messageHistory = recent;
-          } catch (historyErr) {
-            logger.warn('Failed to load WhatsApp history for AI context (non-fatal)', {
-              err: historyErr instanceof Error ? historyErr.message : String(historyErr),
-              conversationId: conversationForReply.id,
-            });
-          }
-        }
-
-        // ── Resolve full person record from Supabase ─────────────────────────
-        const botState = await getBotState(effectiveFrom || '').catch(() => null);
-        const personCtx = await resolvePersonContext(effectiveFrom || '').catch(() => ({
-          role: null as null,
-          name: null as string | null,
-        }));
-
-        // If bot has a name collected mid-flow, prefer it
-        if (botState?.data?.name && !personCtx.name) {
-          personCtx.name = String(botState.data.name);
-        }
-        // ── End resolution ───────────────────────────────────────────────────
-
-        const replyDecision = decideWhatsAppReply({
-          from: effectiveFrom || '',
-          text: messageData.text || '',
-          personCtx,
-          botFlow: botState?.flow ?? null,
-          messageHistory,
-          conversationId: conversationForReply?.id ?? null,
+        const how = await scheduleWhatsAppTurn({
+          conversationId: conversationForReply.id,
+          anchorMessageId: inboundRowId,
+          phoneNumberId,
         });
-
-        let aiReply = replyDecision.reply;
-        if (replyDecision.action === 'ai') {
-          aiReply = await generateWhatsAppReply({
-            from: effectiveFrom || '',
-            text: messageData.text || '',
-            personCtx,
-            botFlow: botState?.flow ?? null,
-            messageHistory,
-            conversationId: conversationForReply?.id ?? null,
-          });
-        }
-
-        if (replyDecision.shouldSwitchToHuman && conversationForReply?.id) {
-          try {
-            const db = supabaseAdminClient();
-            await db
-              .from('whatsapp_conversations')
-              .update({ reply_mode: 'human', taken_over_by: null, taken_over_at: new Date().toISOString() })
-              .eq('id', conversationForReply.id);
-            conversationForReply.reply_mode = 'human';
-          } catch (handoffErr) {
-            logger.warn('Failed to auto-switch WhatsApp conversation to human mode (non-fatal)', {
-              err: handoffErr instanceof Error ? handoffErr.message : String(handoffErr),
-              conversationId: conversationForReply.id,
-              reason: replyDecision.escalationReason,
-            });
-          }
-        }
-
-        // Send the AI-generated reply
-        if (messageData.from && aiReply) {
-          const sendRes = await sendMessage(phoneNumberId, accessToken, messageData.from, aiReply);
-          const metaMessageId = sendRes?.messages?.[0]?.id ?? null;
-          try {
-            await recordOutboundMessage({
-              conversationId: conversationForReply.id,
-              direction: 'ai',
-              fromNumberId: phoneNumberId,
-              toPhoneNumber: messageData.from,
-              body: aiReply,
-              metaMessageId: metaMessageId ?? undefined,
-              status: 'sent',
-              raw: sendRes,
-            });
-          } catch (err) {
-            logger.error('Failed to store AI outbound message (fail-open)', {
-              err: err instanceof Error ? err.message : String(err),
-            });
-          }
-          logger.info('Sent AI reply', { 
-            to: messageData.from, 
-            replyLength: aiReply.length 
-          });
-        }
+        logger.info('WhatsApp turn scheduled', { conversationId: conversationForReply.id, how, type: messageData.type });
       } catch (error) {
-        // Don't fail the webhook if AI reply fails - just log it
-        logger.error('Failed to send AI reply', { 
+        logger.error('Failed to schedule WhatsApp turn', {
           error: error instanceof Error ? error.message : 'Unknown error',
-          from: messageData.from 
+          conversationId: conversationForReply.id,
         });
       }
     }
+
 
     res.status(200).json({ status: 'received', id: inboxMessage?.id ?? null });
 

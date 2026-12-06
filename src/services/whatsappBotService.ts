@@ -25,6 +25,11 @@ import { recordOutboundMessage } from './whatsappInboxService';
 import { PUBLIC_JOBS_URL, resolveFrontendUrl } from '../utils/publicUrl';
 import { dispatchPortalAccessLink, ensurePortalAccount } from './portalAccessService';
 import { SOCIAL_LINKS } from '../config/socialLinks';
+import { notifyStaffAlert } from './staffPushService';
+import { handoffNoticeText } from './whatsappAssistant/messages';
+import { conversationReplyLanguage } from './whatsappAssistant/conversationLanguage';
+import { logAiDecision } from './whatsappAssistant/decisionLog';
+import { setContactTypeForPhone } from './whatsappAssistant/contactType';
 
 const logger = createLogger('WhatsAppBot');
 const MAIN_MENU_DEBOUNCE_MS = 45_000;
@@ -559,10 +564,34 @@ async function switchToHuman(
     } catch { /* non-fatal */ }
   }
 
-  await tx(
-    phoneNumberId, accessToken, to, convId,
-    'Dear Valued Customer,\n\nFor any information or assistance, please feel free to contact us:\n\n📞 0300-5547806\n📞 0300-5787762\n📞 051-4927145-6\n📧 cv@falishamanpower.com\n\n📍 Office No. 10, 11 & 12, 1st Floor, Umer Farooq Plaza, Murree Road, Chandni Chowk, Rawalpindi, Pakistan\nNear Mezan Bank\nLocation link\nhttps://maps.app.goo.gl/bA7XTJzFKaRb9BgB8?g_st=ig\n\nWe are always here to assist you.\n\nBest regards,\nFalisha Manpower Enterprises Team',
-  );
+  // Never a silent hand-off (and no more old 0300 contact block): the customer is told the team
+  // will reply in this chat, staff get an alert, and the chat stays unread until someone answers.
+  const language = await conversationReplyLanguage(convId, phoneNumber);
+  const notice = handoffNoticeText('asked_for_person', language);
+  await sendText(phoneNumberId, accessToken, to, notice);
+  if (convId) {
+    await recordOutboundMessage({
+      conversationId: convId,
+      direction: 'outbound',
+      fromNumberId: phoneNumberId,
+      toPhoneNumber: to,
+      body: notice,
+      status: 'sent',
+      raw: { kind: 'handoff_notice' },
+      countsAsReply: false,
+    }).catch(() => { /* non-fatal */ });
+  }
+  void notifyStaffAlert({ kind: 'handoff', conversationId: convId, who: to, body: 'Asked to talk to a person (button or "human")' }).catch(() => undefined);
+  void logAiDecision({
+    conversation_id: convId,
+    engine: 'handoff',
+    action: 'handoff_notice',
+    intent: 'human_handoff',
+    reply_language: language,
+    actions: ['handoff'],
+    reply_text: notice,
+    sent: true,
+  });
 }
 
 // ─── Flow A: Candidate Intake ─────────────────────────────────────────────────
@@ -919,6 +948,13 @@ async function saveEmployerLead(
       status: 'new',
     }).select('id').single();
     logger.info('Employer lead saved', { phoneNumber });
+    await setContactTypeForPhone(phoneNumber, 'employer', 'record');
+    void notifyStaffAlert({
+      kind: 'new_employer',
+      conversationId,
+      who: data.company_name ?? phoneNumber,
+      body: [data.employees_required, data.job_profession, data.country].filter(Boolean).join(' · ') || 'Hiring request from WhatsApp',
+    }).catch(() => undefined);
     return (inserted as any)?.id ?? null;
   } catch (err: any) {
     logger.warn('Failed to save employer lead (non-fatal)', { phoneNumber, error: err?.message });
@@ -1086,6 +1122,13 @@ async function savePartnerApplication(
       status: 'pending',
     }).select('id').single();
     logger.info('Partner application saved', { phoneNumber });
+    await setContactTypeForPhone(phoneNumber, 'partner', 'record');
+    void notifyStaffAlert({
+      kind: 'new_agency',
+      conversationId,
+      who: data.name ?? phoneNumber,
+      body: ['Partner application from WhatsApp', data.district].filter(Boolean).join(' · '),
+    }).catch(() => undefined);
     return (inserted as any)?.id ?? null;
   } catch (err: any) {
     logger.warn('Failed to save partner application (non-fatal)', { phoneNumber, error: err?.message });

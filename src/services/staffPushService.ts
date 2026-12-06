@@ -191,6 +191,47 @@ export async function notifyStaffOfInboundWhatsApp(params: {
   return { sent };
 }
 
+export type StaffAlertKind = 'handoff' | 'urgent' | 'ai_failed' | 'new_employer' | 'new_agency';
+
+const ALERT_PREFIX: Record<StaffAlertKind, string> = {
+  handoff: 'Needs a person',
+  urgent: 'URGENT',
+  ai_failed: 'AI could not answer',
+  new_employer: 'New employer',
+  new_agency: 'New agency / partner',
+};
+
+/**
+ * An alert that must not be lost to the 30-second inbound cooldown: hand-offs, AI failures,
+ * new employers and agencies. Goes to every staff device with Alerts on (the owner chose no
+ * named recipients; the inbox filters show employers and agencies). `userIds` narrows it.
+ */
+export async function notifyStaffAlert(params: {
+  kind: StaffAlertKind;
+  conversationId?: string | null;
+  who?: string | null;
+  body: string;
+  userIds?: string[];
+}) {
+  if (!isStaffPushConfigured()) return { sent: 0, skipped: 'not_configured' as const };
+  let targets = await loadStaffTargets();
+  if (params.userIds?.length) {
+    const only = new Set(params.userIds);
+    targets = targets.filter((t) => only.has(t.userId));
+  }
+  if (!targets.length) return { sent: 0, skipped: 'no_devices' as const };
+  if (params.conversationId) lastPushByConversation.set(params.conversationId, Date.now());
+
+  const who = (params.who || '').trim();
+  const sent = await sendToTargets(targets, {
+    title: who ? `${ALERT_PREFIX[params.kind]} · ${who}` : ALERT_PREFIX[params.kind],
+    body: params.body.slice(0, 180),
+    tag: params.conversationId ? `wa-${params.conversationId}-${params.kind}` : `falisha-${params.kind}`,
+    url: params.conversationId ? `/staff/whatsapp?c=${encodeURIComponent(params.conversationId)}` : '/staff/whatsapp',
+  });
+  return { sent };
+}
+
 export async function sendStaffTestNotification(userId: string) {
   if (!isStaffPushConfigured()) return { sent: 0, skipped: 'not_configured' as const };
   const current = await readSubscriptions(userId);

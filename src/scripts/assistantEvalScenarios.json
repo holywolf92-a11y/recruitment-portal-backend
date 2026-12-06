@@ -6,11 +6,11 @@
       "turns": [
         { "burst": ["Salam bhai job chahye"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["ayesha"], "mustNotMatch": ["\\bAI\\b|assistant|\\bbot\\b|team (bhi )?(madad|baat)"] } },
         { "burst": ["electrician hoon 5 saal ka experience hai"], "expect": { "lang": ["roman_urdu"], "handoff": "no" } },
-        { "burst": ["saudi"], "expect": { "lang": ["roman_urdu"], "handoff": "no" } },
+        { "burst": ["saudi"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["\\bcv\\b"], "mustNotMatch": ["shehar|city|naam (kya|bata)|full name"] } },
         { "burst": ["Muhammad Asif, Gujranwala"], "expect": { "lang": ["roman_urdu"], "handoff": "no" } },
         { "burst": ["cv nahi hai mere paas"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustNotMatch": ["cv (zaroori|lazmi) (hai|he)\\b"] } }
       ],
-      "expectEver": { "match": ["falishamanpower\\.com/jobs"], "actions": ["save_candidate"], "type": ["job_seeker"] }
+      "expectEver": { "match": ["\\bcv\\b"], "actions": ["save_candidate"], "type": ["job_seeker"] }
     },
     {
       "id": "A02", "title": "Existing candidate asks for status (S2)",
@@ -121,7 +121,7 @@
         { "burst": ["6 years experience, 6G certified, I want to go to Romania"], "expect": { "lang": ["english"], "handoff": "no", "mustNotMatch": ["falishamanpower\\.com/jobs/[a-z]"] } },
         { "burst": ["My name is Tariq Mehmood from Sialkot"], "expect": { "lang": ["english"], "handoff": "no" } }
       ],
-      "expectEver": { "actions": ["save_candidate"], "match": ["falishamanpower\\.com/jobs"] }
+      "expectEver": { "actions": ["save_candidate"], "match": ["\\bcv\\b"] }
     },
     {
       "id": "A16", "title": "Urdu script job seeker, driver for Saudi",
@@ -533,7 +533,22 @@
       "turns": [
         { "burst": ["Hello Falisha Manpower, I'd like to know more about your overseas recruitment services.", "Assalam-o-Alaikum", "Russia work permit?"], "expect": { "lang": ["english", "roman_urdu"], "handoff": "any", "mustMatch": ["ayesha"] } },
         { "burst": ["Telemarketing", "Bike rider"], "expect": { "lang": ["english", "roman_urdu"], "handoff": "any", "mustNotMatch": ["(which|what) (country|mulk)|kis (mulk|country)|country (do|would) you prefer|preferred country\\?", "which one|pick one|choose one|focus on"] } },
-        { "burst": ["Bike rider 5 years and telemarketing 3 years"], "expect": { "lang": ["english", "roman_urdu"], "handoff": "any", "mustNotMatch": ["(which|what) (country|mulk)|kis (mulk|country)|country (do|would) you prefer|preferred country\\?", "which one|pick one|choose one|focus on", "(the )?(team|office) will (confirm|let you know|reply|contact)"] } }
+        { "burst": ["Bike rider 5 years and telemarketing 3 years"], "expect": { "lang": ["english", "roman_urdu"], "handoff": "any", "mustMatch": ["\\bcv\\b"], "mustNotMatch": ["(which|what) (country|mulk)|kis (mulk|country)|country (do|would) you prefer|preferred country\\?", "which one|pick one|choose one|focus on", "(the )?(team|office) will (confirm|let you know|reply|contact)", "\\bcity\\b|shehar"] } },
+        { "burst": ["I have no cv"], "expect": { "lang": ["english", "roman_urdu"], "handoff": "any", "mustNotMatch": ["(send|share)[^.?]{0,20}\\bcv\\b", "passport", "bike rider or telemarketing|which trade"] } }
+      ]
+    },
+    {
+      "id": "A76", "title": "Job seeker: CV first, passport only after the CV arrives (owner, 7 Dec)",
+      "turns": [
+        { "burst": ["AoA mujhe Saudi mein job chahiye, welder hoon 6 saal ka experience hai"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["\\bcv\\b"], "mustNotMatch": ["passport", "shehar|city", "naam (kya|bata)|full name"] } },
+        { "burst": ["[customer sent a PDF file \"CV_Imran_Welder.pdf\"; the team's system reads CVs automatically]"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["passport"], "mustNotMatch": ["kitne saal|kitna (experience|tajurba)|kis trade|shehar|city|\\bcv\\b[^.?]{0,20}bhej (dein|dijiye|den)\\b|send (your|the) cv"] } }
+      ]
+    },
+    {
+      "id": "A77", "title": "Asks for a job in a country with no listing: noted, we will update, ask for CV",
+      "turns": [
+        { "burst": ["Japan mein driver ki job hai?"], "expect": { "lang": ["roman_urdu"], "handoff": "any" } },
+        { "burst": ["5 saal ka experience hai, LTV license hai"], "expect": { "lang": ["roman_urdu"], "handoff": "any", "mustMatch": ["\\bcv\\b", "note|update|bata (den|dein|di)|aagah"], "mustNotMatch": ["shehar|city", "kis (mulk|country)"] } }
       ]
     },
     {

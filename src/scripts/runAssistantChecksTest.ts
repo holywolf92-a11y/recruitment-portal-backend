@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import {
   ASKED_BOT_RE,
+  NO_JOB_RE,
   SELF_AI_RE,
   TEAM_WILL_TALK_RE,
   checkActions,
@@ -26,6 +27,7 @@ import { actionHelpers } from '../services/whatsappAssistant/assistantActions';
 import { handoffNoticeText, officeOpensNote, passedOnNoticeText } from '../services/whatsappAssistant/messages';
 import { BUILT_IN_FACTS, factsForMode, factsText } from '../services/whatsappAssistant/knowledge';
 import { contactTypeSignal } from '../services/whatsappAssistant/contactType';
+import { countriesMentioned, experienceMentioned, toldInChat, toldInChatLine } from '../services/whatsappAssistant/toldInChat';
 import { detectLanguage, pickReplyLanguage } from '../services/whatsappAssistant/language';
 import type { AssistantOutput } from '../services/whatsappAssistant/replySchema';
 
@@ -422,6 +424,55 @@ test('no promise that the team or office will confirm or tell them', () => {
     'Main aapko bata rahi hoon: office Rawalpindi mein hai.',
     "I don't have that detail right now; I've noted your question for the office.",
   ]) assert.ok(!TEAM_WILL_TALK_RE.test(fine), fine);
+});
+
+test('never say there is no job (owner, 7 Dec)', () => {
+  for (const said of [
+    "I don't have a matching listing here; you can check current openings online.",
+    'There are no openings for drivers in Japan right now.',
+    'We have no jobs available in Russia at the moment.',
+    'Abhi koi job nahi hai Russia ke liye.',
+    'Maazrat, jobs abhi available nahi hain.',
+  ]) assert.ok(NO_JOB_RE.test(said), said);
+  for (const fine of [
+    "Noted: bike rider (5 years) and telemarketing (3 years), Russia. We'll update you when a suitable job comes up. Please send your CV here.",
+    'No job is guaranteed, but your profile is saved.',
+    'Koi job guarantee nahi hoti, lekin aapki details note ho gayi hain.',
+    "If you don't have a CV, that's fine.",
+    'No problem, aap CV baad mein bhej dein.',
+  ]) assert.ok(!NO_JOB_RE.test(fine), fine);
+  const base = { targetLanguage: 'english' as const, allowedMoneyText: '', factsText: FACTS, factLabels: [], alreadySent: [] };
+  const r = checkDraft({ ...base, burstText: 'Russia, bike rider', output: output({ reply: "I don't have a matching listing here. Which city are you in?" }) });
+  assert.ok(r.fired.includes('said_no_job') && r.regenerate.some((t) => /no job/i.test(t)));
+});
+
+test('Arabic "helping you" is not "I am an assistant"', () => {
+  assert.ok(!SELF_AI_RE.test('مرحباً، أنا عائشة من شركة فليشا مان باور إنتربرايزز. يسعدني مساعدتكم في توظيف 15 سائق.'));
+  assert.ok(SELF_AI_RE.test('أنا مساعدة افتراضية لشركة فليشا.'));
+  assert.ok(SELF_AI_RE.test('أنا ذكاء اصطناعي.'));
+});
+
+test('told in chat: country and years are found and never asked again', () => {
+  const said = "Hello Falisha Manpower\nAssalam-o-Alaikum\nRussia work permit?\nTelemarketing\nBike rider\nBike rider 5 years and telemarketing 3 years";
+  assert.deepEqual(toldInChat(said), { countries: ['Russia'], experience: ['5 years', '3 years'] });
+  assert.deepEqual(countriesMentioned('mujhe saudia ya dubai jana hai'), ['Saudi Arabia', 'UAE']);
+  assert.deepEqual(countriesMentioned('Uk thanks, Pakistan se hoon, bharosa hai'), [], 'ok-as-uk, home country and Urdu word inside a word');
+  assert.deepEqual(countriesMentioned('مجھے روس جانا ہے'), ['Russia']);
+  assert.deepEqual(countriesMentioned('مجھ پر بھروسہ کریں'), []);
+  assert.deepEqual(experienceMentioned('meri umar 25 saal hai, 4 saal ka experience'), ['4 saal']);
+  assert.deepEqual(experienceMentioned('I am 30 years old'), []);
+  assert.equal(toldInChatLine({ countries: [], experience: [] }), null);
+  assert.match(String(toldInChatLine(toldInChat(said))), /country: Russia \| experience: 5 years, 3 years/);
+
+  const base = { targetLanguage: 'english' as const, allowedMoneyText: '', factsText: FACTS, factLabels: [], alreadySent: [] };
+  const reask = checkDraft({ ...base, burstText: 'Bike rider 5 years and telemarketing 3 years', customerSaid: said, output: output({ reply: 'Thank you. Which country do you prefer for work?' }) });
+  assert.ok(reask.fired.includes('reasked_country') && reask.regenerate.some((t) => /Russia/.test(t)));
+  const years = checkDraft({ ...base, burstText: 'Russia', customerSaid: said, output: output({ reply: 'How many years of experience do you have?' }) });
+  assert.ok(years.fired.includes('reasked_experience'));
+  const fine = checkDraft({ ...base, burstText: 'Bike rider 5 years', customerSaid: said, output: output({ reply: "Noted: Russia, bike rider (5 years) and telemarketing (3 years). We'll update you when a suitable job comes up. Please send your CV here." }) });
+  assert.ok(!fine.fired.some((c) => c.startsWith('reasked')) && !fine.fired.includes('said_no_job'));
+  const twoCountries = checkDraft({ ...base, burstText: 'Saudi ya Qatar', customerSaid: 'Saudi ya Qatar', output: output({ reply: 'Ji, aap kis mulk ko pehle chahte hain?' }) });
+  assert.ok(!twoCountries.fired.includes('reasked_country'), 'a real choice between two countries may be asked');
 });
 
 // ── Report ───────────────────────────────────────────────────────────────────

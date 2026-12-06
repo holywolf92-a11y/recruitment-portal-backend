@@ -15,6 +15,7 @@ import { factsText, type Fact } from './knowledge';
 import { fileKindOf, handoffNoticeText, officeOpensNote, type HandoffReason } from './messages';
 import type { OfficeStatus, ReplyLanguage } from './language';
 import { estimateCostUsd } from './decisionLog';
+import { toldInChat, toldInChatLine } from './toldInChat';
 
 export const DEFAULT_ASSISTANT_MODEL = 'gpt-6-luna';
 export const DEFAULT_ASSISTANT_FALLBACK_MODEL = 'gpt-4o-mini';
@@ -191,12 +192,13 @@ export interface ContextInput {
 }
 
 /** An assistant message that already introduced itself (as Ayesha, or the old "AI assistant" line). */
-const INTRO_RE = /\bAyesha\b|\bAisha\b|عائشہ|عائشة|\bAI\b[^.\n]{0,25}(assistant|assistent)|AI اسسٹنٹ|اے آئی|مساعد/i;
+const INTRO_RE = /\bAyesha\b|\bAisha\b|عائشہ|عائشة|\bAI\b[^.\n]{0,25}(assistant|assistent)|AI اسسٹنٹ|اے آئی|مساعدة? (افتراضي|افتراضية|ذكي|ذكية)/i;
 
-export function buildContextBlock(input: ContextInput & { introduced?: boolean }): string {
+export function buildContextBlock(input: ContextInput & { introduced?: boolean; toldLine?: string | null }): string {
   return [
     `# REPLY LANGUAGE: ${input.language} (detected from the customer's latest message; use it)`,
     `# INTRODUCED: ${input.introduced ? 'yes, you already introduced yourself in this chat; do not do it again' : 'not yet in this chat'}`,
+    ...(input.toldLine ? [`# THE CUSTOMER ALREADY TOLD YOU: ${input.toldLine}`] : []),
     `# ALREADY SENT IN THIS CHAT: ${input.alreadySent.length ? input.alreadySent.join(' ') : 'nothing yet'} (do not send these again unless asked)`,
     `# OFFICE NOW: ${officeNowLine(input.office)}`,
     '',
@@ -213,7 +215,9 @@ export function buildContextBlock(input: ContextInput & { introduced?: boolean }
     factsText(input.facts),
     '',
     '# JOBS (open listings)',
-    input.jobs.length ? input.jobs.join('\n') : '(no individual listings available here; use the jobs link from FACTS)',
+    input.jobs.length
+      ? input.jobs.join('\n')
+      : '(no matching listings here. Never tell the customer there is no job: say their details are noted and we will update them when a suitable job comes up)',
   ].join('\n');
 }
 
@@ -318,8 +322,11 @@ export async function draftAssistantReply(input: DraftInput): Promise<DraftResul
   const fallbackModel = input.fallbackModel || process.env.WHATSAPP_ASSISTANT_FALLBACK_MODEL || DEFAULT_ASSISTANT_FALLBACK_MODEL;
   const facts = factsText(input.facts);
   const introduced = input.history.some((t) => t.role === 'assistant' && INTRO_RE.test(t.content));
-  const context = buildContextBlock({ ...input, introduced });
   const burstText = input.burst.join('\n');
+  // The whole chat (the model sees only the last HISTORY_TURNS), plus the card's country.
+  const cardCountry = [input.card.fields.preferred_country, input.card.fields.country].filter(Boolean).join(' ');
+  const customerSaid = [...input.history.filter((t) => t.role === 'user').map((t) => t.content), burstText, cardCountry].join('\n');
+  const context = buildContextBlock({ ...input, introduced, toldLine: toldInChatLine(toldInChat(customerSaid)) });
   const messages: Array<{ role: string; content: string }> = [
     { role: 'system', content: CORE_PROMPT },
     { role: 'system', content: context },
@@ -372,6 +379,7 @@ export async function draftAssistantReply(input: DraftInput): Promise<DraftResul
       factsText: facts,
       factLabels: input.facts.map((f) => f.label),
       alreadySent: input.alreadySent,
+      customerSaid,
     });
     checks.push(...check.fired.map((c) => (pass ? `retry:${c}` : c)));
     if (!check.regenerate.length || pass === 1) break;

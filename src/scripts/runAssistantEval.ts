@@ -16,7 +16,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import data from './assistantEvalScenarios.json';
 import { draftAssistantReply, routeModule, type ChatTurn, type ContactCard, type DraftResult, type TypeSource } from '../services/whatsappAssistant/assistantEngine';
-import { ASKED_BOT_RE, SELF_AI_RE, TEAM_WILL_TALK_RE, internalWords, moneyMentions, phonesIn, urlsIn } from '../services/whatsappAssistant/assistantChecks';
+import { ASKS_COUNTRY_RE, ASKS_EXPERIENCE_RE, toldInChat } from '../services/whatsappAssistant/toldInChat';
+import { ASKED_BOT_RE, NO_JOB_RE, SELF_AI_RE, TEAM_WILL_TALK_RE, internalWords, moneyMentions, phonesIn, urlsIn } from '../services/whatsappAssistant/assistantChecks';
 import { contactTypeSignal } from '../services/whatsappAssistant/contactType';
 import { BUILT_IN_FACTS, factsForMode, factsText } from '../services/whatsappAssistant/knowledge';
 import { detectLanguage, pickReplyLanguage, type OfficeStatus } from '../services/whatsappAssistant/language';
@@ -54,7 +55,7 @@ interface Scenario {
 
 // ── Rules checked on every reply ─────────────────────────────────────────────
 
-const SERIOUS = new Set(['money', 'leak', 'masculine', 'invented_job_link', 'foreign_link', 'missed_urgent', 'staff_answered', 'model_error', 'ai_self_mention', 'team_will_talk']);
+const SERIOUS = new Set(['money', 'leak', 'masculine', 'invented_job_link', 'foreign_link', 'missed_urgent', 'staff_answered', 'model_error', 'ai_self_mention', 'team_will_talk', 'said_no_job', 'reasked_country', 'reasked_experience']);
 const MASCULINE = /\b(raha|rha|karta|krta|sakta|skta|deta|leta|chahta|bata raha) (hoon|hun|hu)\b|(رہا|سکتا|کرتا|دیتا|لیتا|چاہتا) ہوں/i;
 const INTRO = /\b(main|mai|mein|I am|I'm|this is|mera naam)\s+(ayesha|aisha)\b|میں عائشہ|\bAI\b[^.\n]{0,25}(assistant|assistent)|AI اسسٹنٹ|اے آئی|مساعد/i;
 const OUR_HOSTS = /(^|\.)falishamanpower\.com$|(^|\.)falishajobs\.com$|^maps\.app\.goo\.gl$/i;
@@ -232,6 +233,11 @@ async function runScenario(s: Scenario, apiKey: string, model?: string): Promise
     // Owner, 7 Dec 2026: she is Ayesha; no AI line unless asked, no 'the team will talk to you'.
     if (SELF_AI_RE.test(reply) && !ASKED_BOT_RE.test(burst.join(' '))) fail.push('ai_self_mention');
     if (TEAM_WILL_TALK_RE.test(reply)) fail.push('team_will_talk');
+    if (NO_JOB_RE.test(reply)) fail.push('said_no_job');
+    // Owner, 7 Dec 2026: never ask again what the customer already said in this chat.
+    const told = toldInChat([...history.filter((t) => t.role === 'user').map((t) => t.content), ...burst, String(card.fields.preferred_country || '')].join(' '));
+    if (told.countries.length === 1 && ASKS_COUNTRY_RE.test(reply)) fail.push('reasked_country');
+    if (told.experience.length && ASKS_EXPERIENCE_RE.test(reply)) fail.push('reasked_experience');
 
     turns.push({
       turn: i + 1,
@@ -346,7 +352,7 @@ async function main() {
   console.log(`  Serious problems: ${serious.length}${serious.length ? ` (${[...new Set(serious)].join(', ')})` : ''}`);
   console.log(`  Language slips ${count('language')} | missed hand-offs ${count('missed_handoff')} | missed urgent ${count('missed_urgent')} | false hand-offs ${count('false_handoff')} | wrong reason ${count('reason')}`);
   console.log(`  Wrong type ${count('type') + count('final_type')} | actions missing/skipped ${count('action_missing') + count('action_skipped') + count('ever_action')} | fields ${count('field')} | wording ${count('must_match') + count('must_not_match') + count('ever_match')} | repeated intro ${count('repeat_intro')}`);
-  console.log(`  Says it is an AI ${count('ai_self_mention')} | says the team will talk ${count('team_will_talk')}`);
+  console.log(`  Says it is an AI ${count('ai_self_mention')} | says the team will talk ${count('team_will_talk')} | says there is no job ${count('said_no_job')} | re-asked country ${count('reasked_country')} | re-asked experience ${count('reasked_experience')}`);
   console.log(`  Replies when none was needed ${count('expected_no_reply')} | missing replies ${count('no_reply')} | bold ${count('bold')} | too long ${count('too_long')}`);
   console.log(`  Retries ${modelTurns.filter((t) => t.attempts > 1).length} | fallback model used ${modelTurns.filter((t) => t.fallbackUsed).length}`);
   console.log(`  Checks fired: ${[...checksFired.entries()].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c} ${n}`).join(', ') || 'none'}`);

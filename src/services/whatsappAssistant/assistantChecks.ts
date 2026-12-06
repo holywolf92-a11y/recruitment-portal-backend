@@ -7,6 +7,7 @@
 import { canonicalPhone } from './phone';
 import { detectLanguage, type ReplyLanguage } from './language';
 import type { AssistantAction, AssistantOutput } from './replySchema';
+import { ASKS_COUNTRY_RE, ASKS_EXPERIENCE_RE, toldInChat } from './toldInChat';
 
 export const MAX_REPLY_CHARS = 700;
 export const MAX_JOB_LIST_CHARS = 1000;
@@ -159,11 +160,18 @@ export function checkActions(output: AssistantOutput, card: CardFacts): ActionRe
  * The reply describes itself as an AI / bot / virtual assistant. Job titles such as "Office
  * Assistant" must not match, and Roman Urdu "bot" means "very", so bare "bot"/"assistant" are not used.
  */
-export const SELF_AI_RE = /\b(AI|A\.I\.)\b|\b(chat ?bot|robot|virtual assistant|digital assistant)\b|artificial intelligence|\b(assistant|assistent|bot) hoon\b|اے آئی|روبوٹ|ورچوئل|اسسٹنٹ ہوں|مساعد/i;
+// Arabic "مساعد" alone is not used: "مساعدتكم" means "helping you". Only the assistant phrases count.
+export const SELF_AI_RE = /\b(AI|A\.I\.)\b|\b(chat ?bot|robot|virtual assistant|digital assistant)\b|artificial intelligence|\b(assistant|assistent|bot) hoon\b|اے آئی|روبوٹ|ورچوئل|اسسٹنٹ ہوں|ذكاء اصطناعي|مساعدة? (افتراضي|افتراضية|ذكي|ذكية|آلي|آلية|رقمي|رقمية)|روبوت/i;
 /** The customer asks whether they are talking to a person or a machine. */
-export const ASKED_BOT_RE = /\b(bot|robot|AI|computer|machine|automatic|auto ?reply|real person|human|insaan|insan|asli|zinda|banda ho|banda hai|aadmi)\b|روبوٹ|انسان|کمپیوٹر/i;
+export const ASKED_BOT_RE = /\b(bot|robot|AI|computer|machine|automatic|auto ?reply|real person|human|insaan|insan|asli|zinda|banda ho|banda hai|aadmi)\b|روبوٹ|انسان|کمپیوٹر|روبوت|إنسان|انسان حقيقي|شخص حقيقي|بوت/i;
 /** The reply says staff will step in, talk, call or reply. */
-export const TEAM_WILL_TALK_RE = /\b(team|staff|officer|colleague|office|consultant)\b[^.\n]{0,40}\b(step in|will (call|contact|reply|respond|talk|get back|confirm|let you know|update you|inform you)|baat kar(e|en|ein)? ?(ga|gi|ge)\b|rabta kar(e|en|ein)? ?(ga|gi|ge)\b|call kar(e|en|ein)? ?(ga|gi|ge)\b|confirm kar(e|en|ein)? ?(ga|gi|ge)\b|bata(ye|e|y)?(n|in)? ?(ga|gi|ge)\b|jawab de(n|in)? ?(ga|gi|ge)\b|madad kar sakti hai|madad ke liye (available|dastiyab))/i;
+export const TEAM_WILL_TALK_RE = /\b(team|staff|officer|colleague|office|consultant)\b[^.\n]{0,40}\b(step in|will (call|contact|reply|respond|talk|get back|confirm|let you know)|baat kar(e|en|ein)? ?(ga|gi|ge)\b|rabta kar(e|en|ein)? ?(ga|gi|ge)\b|call kar(e|en|ein)? ?(ga|gi|ge)\b|confirm kar(e|en|ein)? ?(ga|gi|ge)\b|bata(ye|e|y)?(n|in)? ?(ga|gi|ge)\b|jawab de(n|in)? ?(ga|gi|ge)\b|madad kar sakti hai|madad ke liye (available|dastiyab))/i;
+/**
+ * The reply tells the customer there is no job, opening or matching listing. Owner, 7 Dec 2026:
+ * never say that; say their details are noted and we will update them, and ask for the CV.
+ * ("No job is guaranteed" and "koi job guarantee nahi" must not match.)
+ */
+export const NO_JOB_RE = /\b(do(n'?t| not)|does(n'?t| not)|currently) have (any |a )?(matching |suitable |current |open )?(jobs?|listings?|openings?|vacanc(y|ies)|positions?)\b|\bno (matching |suitable |current |open |available )?(jobs?|listings?|openings?|vacanc(y|ies)|positions?) (available|right now|at the moment|currently|for|in|here|that match)|\bthere (are|is) no (matching |suitable |current |open )?(jobs?|listings?|openings?|vacanc(y|ies)|positions?)\b|\bnothing (available|matching|that matches)|\b(are|is) not (currently )?hiring|\bkoi (job|jobs|naukri|opening|vacancy)( abhi)? (nahi|available nahi|mojood nahi|maujood nahi)|\babhi (koi )?(job|jobs|naukri|opening|vacancy) (nahi|available nahi)|\b(jobs?|vacanc(y|ies)|openings?) (abhi )?(available|mojood|maujood) nahi|کوئی (جاب|نوکری|ویکنسی) (ابھی )?(نہیں|دستیاب نہیں|موجود نہیں)/i;
 
 // ── All checks for one draft ─────────────────────────────────────────────────
 
@@ -177,6 +185,8 @@ export interface CheckInput {
   factsText: string;
   factLabels: string[];
   alreadySent: string[];
+  /** Everything the customer wrote in this chat (and the card's country): what must not be asked again. */
+  customerSaid?: string;
 }
 
 export interface CheckResult {
@@ -235,6 +245,21 @@ export function checkDraft(input: CheckInput): CheckResult {
   if (TEAM_WILL_TALK_RE.test(reply)) {
     fired.push('team_will_talk');
     regenerate.push('Do not say that a team member or the office will step in, confirm, tell, talk to, call or reply to them. If you handed over, only say you have passed it on to the office.');
+  }
+  // Owner, 7 Dec 2026: never ask again what the customer already said in this chat.
+  // Two or more countries named may be a real choice, so only one named country counts.
+  const told = toldInChat(input.customerSaid ?? input.burstText);
+  if (told.countries.length === 1 && ASKS_COUNTRY_RE.test(reply)) {
+    fired.push('reasked_country');
+    regenerate.push(`The customer already told you the country (${told.countries[0]}). Do not ask for it again: use it and ask for the next missing detail.`);
+  }
+  if (told.experience.length && ASKS_EXPERIENCE_RE.test(reply)) {
+    fired.push('reasked_experience');
+    regenerate.push(`The customer already told you their experience (${told.experience.join(', ')}). Do not ask for it again: use it and ask for the next missing detail.`);
+  }
+  if (NO_JOB_RE.test(reply)) {
+    fired.push('said_no_job');
+    regenerate.push('Never tell the customer there is no job, opening or matching listing. Say their details are noted and we will update them when a suitable job comes up, then ask for the next missing detail (the CV if they have not sent it).');
   }
 
   const links = stripDisallowedLinksAndNumbers(reply, input.factsText);

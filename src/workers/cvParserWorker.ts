@@ -2,7 +2,9 @@ import { Worker, Job, UnrecoverableError } from 'bullmq';
 import { redis } from '../config/redis';
 import crypto from 'crypto';
 import { ParsingJobsService } from '../services/parsingJobsService';
-import { createCandidate, CreateCandidateData, normalizePhoneE164 } from '../services/candidateService';
+import { checkForDuplicates, createCandidate, CreateCandidateData, normalizePhoneE164 } from '../services/candidateService';
+import { CandidateMatcher } from '../services/candidateMatcher';
+import { checkDuplicateProfileForCv, type DuplicateProfileCheck } from '../services/duplicateProfileCheck';
 import { supabaseAdminClient } from '../config/database';
 import { callSplitAndCategorize, docTypeToFolder, preserveOriginalPdf } from '../services/splitUploadService';
 import { extractProfilePhotoHybrid, uploadExtractedPhotoToCandidatePhotos } from '../services/hybridPhotoExtractionService';
@@ -1637,6 +1639,7 @@ export function startCvParserWorker() {
         // ID directly — progressive matching may fail (e.g. WhatsApp corroboration rules)
         // when the candidate was already identified by an earlier verification step.
         let existingCandidateId: string | null = null;
+        let duplicateNote: DuplicateProfileCheck['note'] | null = null;
 
         // Partner self-CV: prefer a dedicated partner-candidate record.
         if (createAsPartnerCandidate && partnerSender?.partnerUserId) {
@@ -1840,6 +1843,25 @@ export function startCvParserWorker() {
             }
           }
 
+          // The save was refused as a duplicate (same CNIC or passport) and nothing matched above:
+          // attach to that profile when it is safe, otherwise record why for the review list.
+          if (!candidate?.id) {
+            const dup = await checkDuplicateProfileForCv(combinedData, {
+              findDuplicates: checkForDuplicates,
+              conflictReasons: (criteria, existing) => CandidateMatcher.getHardIdConflictReasons(criteria, existing),
+            });
+            duplicateNote = dup.note;
+            if (dup.attachId) {
+              await assignInboxAttachmentCandidate(attachmentId, dup.attachId);
+              existingCandidateId = dup.attachId;
+              const { data: dc } = await db.from('candidates').select('*').eq('id', dup.attachId).maybeSingle();
+              candidate = dc;
+              console.log(`[CVParser] Same ${dup.note.match} as existing candidate ${dup.attachId}: linked attachment ${attachmentId} to it`);
+            } else if (dup.note.reason !== 'no_duplicate') {
+              console.warn(`[CVParser] Same ${dup.note.match} as existing profile(s) but not attached (${dup.note.reason}) for attachment ${attachmentId}`);
+            }
+          }
+
           // After creation (or fallback link), enrich with any additional data and recalculate missing fields
           if (candidate?.id) {
             try {
@@ -1928,6 +1950,7 @@ export function startCvParserWorker() {
             skipped_reason: 'candidate_creation_failed',
             error_code: null,
             error_message: null,
+            ...(duplicateNote && duplicateNote.reason !== 'no_duplicate' ? { result_json: { duplicate_of: duplicateNote } } : {}),
           });
           await db.from('inbox_attachments').update({ parsing_status: 'needs_review' }).eq('id', attachmentId);
           return { skipped: true, reason: 'candidate_creation_failed' };

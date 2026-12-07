@@ -153,6 +153,25 @@ function humanizeSkippedReason(skippedReason: string): string {
   }
 }
 
+/** Why a CV with the same CNIC / passport as an existing profile was not attached to it. */
+function describeDuplicateOf(note: any): string | null {
+  if (!note || typeof note !== 'object') return null;
+  const id = String(note.match || 'ID number');
+  const fields = Array.isArray(note.conflicting_fields)
+    ? note.conflicting_fields.map((f: string) => String(f).replace(/_/g, ' ')).join(' and ')
+    : '';
+  switch (note.reason) {
+    case 'deleted_profile':
+      return `Same ${id} as a deleted candidate profile. Restore that profile to attach this CV, or review manually.`;
+    case 'several_profiles':
+      return `Same ${id} appears on ${Array.isArray(note.candidate_ids) ? note.candidate_ids.length : 'several'} candidate profiles. Review manually.`;
+    case 'identity_conflict':
+      return `Same ${id} as an existing candidate, but the ${fields || 'identity details'} differ. Check it is the same person before linking.`;
+    default:
+      return null;
+  }
+}
+
 function deriveSenderContactNote(payload: any, source?: string): string | null {
   if (isWhatsAppLikeSource(source)) {
     return isForwardedWhatsAppPayload(payload)
@@ -194,6 +213,10 @@ function deriveReviewReason(args: {
 
   const jobOutput = parseJobOutput(job);
   const skippedReason = firstNonEmptyString(jobOutput?.skipped_reason, job?.skipped_reason);
+  const duplicateText = describeDuplicateOf(jobOutput?.duplicate_of);
+  if (skippedReason === 'candidate_creation_failed' && duplicateText) {
+    return duplicateText;
+  }
   if (skippedReason) {
     return humanizeSkippedReason(skippedReason);
   }

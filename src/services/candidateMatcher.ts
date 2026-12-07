@@ -38,7 +38,8 @@ export class CandidateMatcher {
     return parts.length > 0 ? parts[parts.length - 1] : '';
   }
 
-  private static getHardIdConflictReasons(
+  /** Name / father's name / date of birth that disagree; two or more means "maybe a different person". */
+  static getHardIdConflictReasons(
     criteria: MatchCriteria,
     existing: { name?: string | null; father_name?: string | null; date_of_birth?: string | null }
   ): string[] {

@@ -36,6 +36,7 @@
     "eval:whatsapp-grounding": "npm run build:compile && npm run eval:whatsapp-grounding:dist",
     "test:assistant-checks:dist": "node dist/scripts/runAssistantChecksTest.js",
     "test:assistant-checks": "npm run build:compile && npm run test:assistant-checks:dist",
+    "test:duplicate-profile": "npm run build:compile && node dist/scripts/runDuplicateProfileTest.js",
     "eval:assistant": "npm run build:compile && node dist/scripts/runAssistantEval.js",
     "report:whatsapp-baseline": "npm run build:compile && node dist/scripts/runWhatsAppBaselineReport.js",
     "backfill:whatsapp-pdf": "npm run build:compile && node dist/scripts/runWhatsAppHistoricalPdfImport.js",

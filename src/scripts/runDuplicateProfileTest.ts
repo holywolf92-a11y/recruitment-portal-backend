@@ -35,6 +35,29 @@ const cases: Array<[string, () => Promise<void>]> = [
     assert.deepEqual(r.note.conflicting_fields, ['name', 'father_name']);
     assert.equal(r.note.match, 'CNIC');
   }],
+  ['extra word in name and father name ("Ali Raza" / "Muhammad Ali Raza"): same person, attach', async () => {
+    const r = await checkDuplicateProfileForCv(
+      { name: 'Ali Raza', father_name: 'Akram Butt', cnic: '35202-1234567-1' },
+      { findDuplicates: lookup([{ id: 'c6', status: 'Applied', name: 'Muhammad Ali Raza', father_name: 'Muhammad Akram Butt', matchReason: 'CNIC' }]), conflictReasons },
+    );
+    assert.equal(r.attachId, 'c6', JSON.stringify(r.note));
+  }],
+  ['word rule: added/dropped words count, titles alone do not', async () => {
+    const same = (a: string, b: string) => CandidateMatcher.namesShareAllWords(a, b);
+    assert.equal(same('ali raza', 'muhammad ali raza'), true);
+    assert.equal(same('muhammad ali raza', 'ali raza'), true);
+    assert.equal(same('muhammad khan', 'muhammad imran khan'), false, 'only a title and a common family name shared');
+    assert.equal(same('raza', 'muhammad ali raza'), false, 'one word is not enough');
+    assert.equal(same('bilal hussain', 'muhammad ali raza'), false);
+  }],
+  ['different person with the same ID still stays in review', async () => {
+    const r = await checkDuplicateProfileForCv(
+      { name: 'Bilal Hussain', father_name: 'Ghulam Rasool', date_of_birth: '1995-03-02', passport: 'AB1234567' },
+      { findDuplicates: lookup([{ id: 'c7', status: 'Applied', name: 'Muhammad Ali Raza', father_name: 'Muhammad Akram Butt', date_of_birth: '1990-01-01', matchReason: 'Passport' }]), conflictReasons },
+    );
+    assert.equal(r.attachId, null);
+    assert.deepEqual(r.note.conflicting_fields, ['name', 'father_name', 'date_of_birth']);
+  }],
   ['deleted profile: review, never attach', async () => {
     const r = await checkDuplicateProfileForCv(
       { name: 'Muhammad Asif', passport: 'AB1234567' },

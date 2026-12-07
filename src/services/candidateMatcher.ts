@@ -38,6 +38,27 @@ export class CandidateMatcher {
     return parts.length > 0 ? parts[parts.length - 1] : '';
   }
 
+  /** Titles and very common family names: sharing only these says nothing about identity. */
+  private static readonly GENERIC_NAME_WORDS = new Set([
+    'muhammad', 'syed', 'sayed', 'malik', 'hafiz', 'sheikh', 'shaikh', 'mian', 'rana', 'chaudhry', 'chaudhary', 'ch',
+    'mr', 'haji', 'khan', 'bibi', 'begum',
+  ]);
+
+  /**
+   * One name is the other with words added or dropped ("Ali Raza" / "Muhammad Ali Raza"): every
+   * word of the shorter name is in the longer one, at least two words, at least one of them not a
+   * title or common family name. Used only next to an identical CNIC / passport (owner, 7 Dec 2026:
+   * the letter-by-letter score called these different people and kept a CV off its own profile).
+   */
+  static namesShareAllWords(a: string, b: string): boolean {
+    const wa = a.split(' ').filter(Boolean);
+    const wb = b.split(' ').filter(Boolean);
+    const [short, long] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+    if (short.length < 2) return false;
+    if (!short.every((w) => long.includes(w))) return false;
+    return short.some((w) => !this.GENERIC_NAME_WORDS.has(w));
+  }
+
   /** Name / father's name / date of birth that disagree; two or more means "maybe a different person". */
   static getHardIdConflictReasons(
     criteria: MatchCriteria,
@@ -53,7 +74,7 @@ export class CandidateMatcher {
       const incomingTail = this.lastNameToken(criteria.name);
       const existingTail = this.lastNameToken(existing.name);
       const tailMismatch = !!incomingTail && !!existingTail && incomingTail !== existingTail;
-      if ((sim < 0.72 && !samePhonetic) || (tailMismatch && sim < 0.9)) {
+      if (!this.namesShareAllWords(incomingName, existingName) && ((sim < 0.72 && !samePhonetic) || (tailMismatch && sim < 0.9))) {
         reasons.push(`name mismatch (${criteria.name} vs ${existing.name})`);
       }
     }
@@ -65,7 +86,7 @@ export class CandidateMatcher {
       const incomingTail = this.lastNameToken(criteria.fatherName);
       const existingTail = this.lastNameToken(existing.father_name);
       const tailMismatch = !!incomingTail && !!existingTail && incomingTail !== existingTail;
-      if (sim < 0.72 || (tailMismatch && sim < 0.9)) {
+      if (!this.namesShareAllWords(incomingFather, existingFather) && (sim < 0.72 || (tailMismatch && sim < 0.9))) {
         reasons.push(`father_name mismatch (${criteria.fatherName} vs ${existing.father_name})`);
       }
     }

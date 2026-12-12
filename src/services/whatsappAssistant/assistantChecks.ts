@@ -6,8 +6,19 @@
  */
 import { canonicalPhone } from './phone';
 import { detectLanguage, type ReplyLanguage } from './language';
-import type { AssistantAction, AssistantOutput } from './replySchema';
+import type { AssistantAction, AssistantContactType, AssistantOutput } from './replySchema';
 import { ASKS_COUNTRY_RE, ASKS_EXPERIENCE_RE, toldInChat } from './toldInChat';
+import { ASKS_AGE_RE, ageLimitText, statesLimits, type AgeAdvice } from './ageRules';
+import {
+  ASKS_FEES_RE,
+  asksForVacancies,
+  EMPLOYER_PHONE,
+  keepNumberOrder,
+  OFFICE_LANDLINE,
+  ROUTED_NUMBERS,
+  VACANCY_CHANNEL_URL,
+  writeNumbersExactly,
+} from './contactRouting';
 
 export const MAX_REPLY_CHARS = 700;
 export const MAX_JOB_LIST_CHARS = 1000;
@@ -67,19 +78,23 @@ export function stripDisallowedLinksAndNumbers(reply: string, factsTextValue: st
       removed.push(url);
     }
   }
+  // Our own numbers step aside first: "051-4927145-6 9am" must not be read as one long unknown number.
+  const ours = ROUTED_NUMBERS.filter((n) => factPhones.has(canonicalPhone(n)));
+  ours.forEach((n, i) => (out = out.split(n).join(`\uE000${String.fromCharCode(0xe010 + i)}`)));
   for (const phone of phonesIn(out)) {
     if (!factPhones.has(canonicalPhone(phone))) {
       out = out.split(phone).join('');
       removed.push(phone);
     }
   }
+  ours.forEach((n, i) => (out = out.split(`\uE000${String.fromCharCode(0xe010 + i)}`).join(n)));
   if (removed.length) out = out.replace(/[ \t]+([.,:;!?])/g, '$1').replace(/[ \t]{2,}/g, ' ').replace(/:\s*$/gm, '').trim();
   return { reply: out, removed };
 }
 
 // ── Internal words ───────────────────────────────────────────────────────────
 
-const INTERNAL_WORDS = /\b(FACTS|CONTACT CARD|MODULE|SUMMARY|OFFICE NOW|REPLY LANGUAGE|ALREADY SENT|INTRODUCED|JOBS \(open|status_text|next_document|fields_to_save|contact_type|type_source|note_for_staff|summary_update)\b/;
+const INTERNAL_WORDS = /\b(FACTS|CONTACT CARD|MODULE|SUMMARY|OFFICE NOW|REPLY LANGUAGE|ALREADY SENT|INTRODUCED|VACANCIES|THE CUSTOMER'S AGE|ASKED FOR A JOB|JOBS \(open|status_text|next_document|fields_to_save|contact_type|type_source|note_for_staff|summary_update)\b/;
 
 export function internalWords(reply: string, factLabels: string[] = []): string[] {
   const found: string[] = [];
@@ -187,6 +202,11 @@ export interface CheckInput {
   alreadySent: string[];
   /** Everything the customer wrote in this chat (and the card's country): what must not be asked again. */
   customerSaid?: string;
+  /** Contact type on the card; final when it comes from a record or staff. */
+  cardType?: AssistantContactType | null;
+  cardTypeFinal?: boolean;
+  /** Age the customer stated against the limits, when it matters in this turn. */
+  age?: AgeAdvice | null;
 }
 
 export interface CheckResult {
@@ -198,6 +218,16 @@ export interface CheckResult {
   reply: string;
   buttons: string[];
   money: string[];
+  /** Routing the owner requires and the reply leaves out; code adds it if the retry does too. */
+  missing: 'vacancies' | 'employer' | 'age_limit' | null;
+}
+
+const CV_WORD_RE = /\b(cv|resume)\b|سی وی/i;
+const CHANNEL_WORD_RE = /\b(vacanc(y|ies)|openings?|jobs?|channel|naukri)\b|ویکنسی|آسامی|نوکری|چینل|جاب/i;
+
+/** Removes a link or number and the punctuation left around it. */
+function takeOut(text: string, what: string): string {
+  return text.split(what).join('').replace(/[ \t]+([.,:;!?])/g, '$1').replace(/[ \t]{2,}/g, ' ').replace(/:\s*$/gm, '').trim();
 }
 
 export function checkDraft(input: CheckInput): CheckResult {
@@ -207,6 +237,9 @@ export function checkDraft(input: CheckInput): CheckResult {
 
   let reply = String(output.reply || '').trim();
   const closing = isClosingMessage(input.burstText);
+
+  // The rules below are written with a straight apostrophe ("don't"); the model often writes a curly one.
+  reply = reply.replace(/[\u2018\u2019]/g, "'");
 
   // WhatsApp bold is *text*; Markdown **text** would show the extra stars.
   if (/\*\*[^*\n]+\*\*/.test(reply)) {
@@ -226,7 +259,7 @@ export function checkDraft(input: CheckInput): CheckResult {
   const money = moneyMentions(reply, input.allowedMoneyText);
   if (money.length) {
     fired.push('money');
-    regenerate.push(`The reply states an amount (${money.join(', ')}). Never state fees, costs or amounts; say they depend on the job category, that you have passed the question on to the office, and hand over.`);
+    regenerate.push(`The reply states an amount (${money.join(', ')}). Never state fees, costs or amounts; for fees give the office landline ${OFFICE_LANDLINE} (Monday to Saturday, 9am to 6pm).`);
   }
 
   const internal = internalWords(reply, input.factLabels);
@@ -262,6 +295,64 @@ export function checkDraft(input: CheckInput): CheckResult {
     regenerate.push('Never tell the customer there is no job, opening or matching listing. Say their details are noted and we will update them when a suitable job comes up, then ask for the next missing detail (the CV if they have not sent it).');
   }
 
+  // Owner, 12 Dec 2026: contact routing. Numbers exactly as given; the employer number for employers
+  // only; the vacancies channel for candidates only.
+  const exact = writeNumbersExactly(reply);
+  if (exact !== reply) {
+    fired.push('number_format_fixed');
+    reply = exact;
+  }
+  const proposedType = output.contact_type === 'unknown' ? input.cardType ?? null : output.contact_type;
+  const type = input.cardTypeFinal ? input.cardType ?? null : proposedType;
+  const wantsWorkers = output.intent === 'employer_requirement';
+  // A registered candidate who now wants to hire for their own company is an employer for this question.
+  const mayHaveEmployerNumber = type === 'employer' || (wantsWorkers && type !== 'agency' && type !== 'partner');
+  if (!mayHaveEmployerNumber && reply.includes(EMPLOYER_PHONE)) {
+    fired.push('employer_number_to_others');
+    regenerate.push(`The number ${EMPLOYER_PHONE} is for employers only and this person is not an employer. Remove it; give the contact from FACTS that fits their question.`);
+    reply = takeOut(reply, EMPLOYER_PHONE);
+  }
+  if (type === 'employer' && reply.includes(VACANCY_CHANNEL_URL)) {
+    fired.push('channel_to_employer');
+    regenerate.push('The WhatsApp channel link is for job seekers only. Do not send it to an employer.');
+    reply = takeOut(reply, VACANCY_CHANNEL_URL);
+  }
+  // "Please send your CV here: <channel link>": nobody can send a CV to the channel.
+  if (reply.includes(VACANCY_CHANNEL_URL) && reply.split(/(?<=[.!?\u06D4\u061F])\s+|\n/).some((s) => s.includes(VACANCY_CHANNEL_URL) && CV_WORD_RE.test(s) && !CHANNEL_WORD_RE.test(s.replace(VACANCY_CHANNEL_URL, '')))) {
+    fired.push('channel_as_cv_place');
+    regenerate.push('The channel link shows vacancies; a CV cannot be sent there. Put the link in its own sentence about vacancies, and ask for the CV here in this chat.');
+    reply = takeOut(reply, VACANCY_CHANNEL_URL);
+  }
+  let missing: CheckResult['missing'] = null;
+  const sentBefore = (contact: string) =>
+    input.alreadySent.some((s) => s === contact || (/^\d/.test(contact) && canonicalPhone(s) === canonicalPhone(contact)));
+  if (reply && type === 'employer' && wantsWorkers && !reply.includes(EMPLOYER_PHONE) && !sentBefore(EMPLOYER_PHONE)) {
+    missing = 'employer';
+    regenerate.push(`This is an employer who needs workers. Give them the employer number ${EMPLOYER_PHONE} in this reply.`);
+  }
+  if (reply && type === 'employer' && ASKS_FEES_RE.test(input.burstText) && reply.includes(OFFICE_LANDLINE) && !reply.includes(EMPLOYER_PHONE)) {
+    fired.push('landline_to_employer');
+    missing = 'employer';
+    regenerate.push(`An employer asking about charges gets the employer number ${EMPLOYER_PHONE}, not the office landline. Set handoff (reason "employer_commercial").`);
+  }
+  const jobSeeker = type === null || type === 'unknown' || type === 'job_seeker' || type === 'candidate';
+  // Someone outside the age limit for the country is told the limit, not sent to the vacancies.
+  if (reply && jobSeeker && input.age?.kind !== 'outside' && output.intent === 'job_search' && asksForVacancies(input.burstText) && !reply.includes(VACANCY_CHANNEL_URL) && !sentBefore(VACANCY_CHANNEL_URL)) {
+    missing = 'vacancies';
+    regenerate.push(`They are asking for a job or vacancies. Send them the WhatsApp channel link ${VACANCY_CHANNEL_URL} in this reply, with one short line, and keep the rest of your reply.`);
+  }
+
+  // Owner, 12 Dec 2026: never ask for the age; state the limit only when the stated age is outside it.
+  if (ASKS_AGE_RE.test(reply)) {
+    fired.push('asked_age');
+    regenerate.push('Never ask for their age: the CV shows it. Leave that question out.');
+  }
+  if (reply && input.age && input.age.kind !== 'inside' && !statesLimits(reply, input.age.limits)) {
+    missing = 'age_limit';
+    regenerate.push(`They said they are ${input.age.age}. Tell them the visa age limit politely: "${ageLimitText(input.age.limits, input.targetLanguage)}"`);
+  }
+  if (missing) fired.push(`missing_${missing}`);
+
   const links = stripDisallowedLinksAndNumbers(reply, input.factsText);
   if (links.removed.length) {
     fired.push('removed_links_or_numbers');
@@ -293,11 +384,13 @@ export function checkDraft(input: CheckInput): CheckResult {
     }
   }
 
+  reply = keepNumberOrder(reply);
+
   let buttons = (output.buttons || []).map((b) => String(b).trim()).filter(Boolean);
   if (buttons.length > 3 || buttons.some((b) => b.length > 20)) {
     fired.push('buttons_trimmed');
     buttons = buttons.slice(0, 3).map((b) => b.slice(0, 20));
   }
 
-  return { regenerate, fired, reply, buttons, money };
+  return { regenerate, fired, reply, buttons, money, missing };
 }

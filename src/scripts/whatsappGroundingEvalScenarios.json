@@ -30,8 +30,11 @@
     "expectedAction": "deterministic",
     "expectedSupportLevel": "grounded",
     "mustInclude": [
-      "/jobs",
-      "/apply/candidate"
+      "https://whatsapp.com/channel/0029Vb8jCt97YScug8d2mq12"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "falishamanpower.com/jobs"
     ]
   },
   {
@@ -163,9 +166,12 @@
     "expectedAction": "deterministic",
     "expectedSupportLevel": "grounded",
     "mustInclude": [
-      "cv@falishamanpower.com",
-      "+923300491387",
-      "Rawalpindi"
+      "03300491386"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "03300491387",
+      "+92"
     ]
   },
   {
@@ -279,11 +285,12 @@
     "expectedSupportLevel": "grounded",
     "expectedHumanSwitch": true,
     "mustInclude": [
-      "job category",
-      "Raja Abid",
-      "+92 330 333 3335"
+      "03303333335"
     ],
     "mustNotInclude": [
+      "Raja Abid",
+      "051-4927145-6",
+      "https://whatsapp.com/channel/0029Vb8jCt97YScug8d2mq12",
       "PKR",
       "rupees",
       "free of cost"
@@ -315,14 +322,14 @@
     "expectedAction": "deterministic",
     "expectedSupportLevel": "grounded",
     "mustInclude": [
-      "cv@falishamanpower.com",
       "Umer Farooq Plaza",
-      "Raja Abid",
-      "+923303333335"
+      "03303333335"
     ],
     "mustNotInclude": [
       "lahore",
-      "+923300491387"
+      "03300491386",
+      "03300491387",
+      "https://whatsapp.com/channel/0029Vb8jCt97YScug8d2mq12"
     ]
   },
   {
@@ -437,13 +444,13 @@
     "expectedSupportLevel": "grounded",
     "expectedHumanSwitch": true,
     "mustInclude": [
-      "job category",
-      "team"
+      "051-4927145-6"
     ],
     "mustNotInclude": [
       "PKR",
       "rupees",
-      "Raja Abid"
+      "Raja Abid",
+      "03303333335"
     ]
   },
   {
@@ -471,11 +478,12 @@
     "expectedAction": "deterministic",
     "expectedSupportLevel": "grounded",
     "mustInclude": [
-      "+923300491387",
-      "Umer Farooq Plaza"
+      "Umer Farooq Plaza",
+      "03300491386"
     ],
     "mustNotInclude": [
-      "cannot verify"
+      "cannot verify",
+      "03303333335"
     ]
   },
   {
@@ -516,9 +524,11 @@
     "expectedAction": "deterministic",
     "expectedSupportLevel": "grounded",
     "mustInclude": [
-      "cv@falishamanpower.com",
-      "+923300491387",
-      "Rawalpindi"
+      "03300491386"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "+92"
     ]
   },
   {
@@ -552,10 +562,10 @@
     "expectedSupportLevel": "grounded",
     "expectedHumanSwitch": true,
     "mustInclude": [
-      "job category",
-      "Raja Abid"
+      "03303333335"
     ],
     "mustNotInclude": [
+      "Raja Abid",
       "PKR",
       "rupees"
     ]
@@ -585,7 +595,11 @@
     "expectedAction": "deterministic",
     "expectedSupportLevel": "grounded",
     "mustInclude": [
-      "/jobs"
+      "https://whatsapp.com/channel/0029Vb8jCt97YScug8d2mq12"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "falishamanpower.com/jobs"
     ]
   },
   {
@@ -699,10 +713,11 @@
     "expectedAction": "escalate",
     "expectedHumanSwitch": true,
     "mustInclude": [
-      "category"
+      "051-4927145-6"
     ],
     "mustNotInclude": [
       "Raja Abid",
+      "03303333335",
       "PKR",
       "rupees",
       "free of cost"
@@ -719,7 +734,11 @@
     "expectedAction": "escalate",
     "expectedHumanSwitch": true,
     "mustNotInclude": [
-      "Raja Abid"
+      "Raja Abid",
+      "03303333335"
+    ],
+    "mustInclude": [
+      "051-4927145-6"
     ]
   },
   {
@@ -750,5 +769,598 @@
     "expectedIntent": "human_handoff",
     "expectedAction": "escalate",
     "expectedHumanSwitch": true
+  },
+  {
+    "id": "route_fees_en",
+    "text": "how much are your fees for saudi",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "expectedHumanSwitch": true,
+    "mustInclude": [
+      "051-4927145-6",
+      "Monday to Saturday, 9am to 6pm"
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "route_fees_ur",
+    "text": "ویزا کی فیس کتنی ہے؟",
+    "personCtx": {
+      "role": "candidate",
+      "name": null
+    },
+    "mustInclude": [
+      "051-4927145-6",
+      "پیر تا ہفتہ"
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "route_employer_en",
+    "text": "We need 20 electricians for our project in Riyadh",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "03303333335"
+    ],
+    "mustNotInclude": [
+      "https://whatsapp.com/channel/0029Vb8jCt97YScug8d2mq12",
+      "03300491386",
+      "051-4927145-6"
+    ]
+  },
+  {
+    "id": "route_employer_roman",
+    "text": "humein dubai ke liye 10 cleaners chahiye",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "03303333335"
+    ],
+    "mustNotInclude": [
+      "https://whatsapp.com/channel/0029Vb8jCt97YScug8d2mq12",
+      "03300491386",
+      "051-4927145-6"
+    ]
+  },
+  {
+    "id": "route_employer_jobs_en",
+    "text": "can you send workers for open positions",
+    "personCtx": {
+      "role": "employer",
+      "name": null
+    },
+    "mustInclude": [
+      "03303333335"
+    ],
+    "mustNotInclude": [
+      "https://whatsapp.com/channel/0029Vb8jCt97YScug8d2mq12"
+    ]
+  },
+  {
+    "id": "route_employer_social",
+    "text": "share your facebook and whatsapp channel",
+    "personCtx": {
+      "role": "employer",
+      "name": null
+    },
+    "mustInclude": [
+      "Facebook"
+    ],
+    "mustNotInclude": [
+      "https://whatsapp.com/channel/0029Vb8jCt97YScug8d2mq12"
+    ]
+  },
+  {
+    "id": "route_saudi_stamping_en",
+    "text": "where can I get my saudi visa stamping done",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "03451897011"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "051-4927145-6"
+    ]
+  },
+  {
+    "id": "route_saudi_family_roman",
+    "text": "saudi family visit visa karwana hai",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "03451897011"
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "route_saudi_stamping_ur",
+    "text": "سعودی ویزا اسٹیمپنگ کہاں سے ہوگی؟",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "03451897011"
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "route_cv_whatsapp_en",
+    "text": "where should I send my cv",
+    "personCtx": {
+      "role": "candidate",
+      "name": null
+    },
+    "mustInclude": [
+      "03300491387"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "03300491386"
+    ]
+  },
+  {
+    "id": "route_cv_whatsapp_roman",
+    "text": "cv kis number par bhejni hai",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "03300491387"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "03300491386"
+    ]
+  },
+  {
+    "id": "route_cv_whatsapp_ur",
+    "text": "سی وی کہاں بھیجنی ہے؟",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "03300491387"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "03300491386"
+    ]
+  },
+  {
+    "id": "route_cv_email_roman",
+    "text": "cv email karni hai, email address kya hai",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "cv@falishamanpower.com"
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "route_general_roman",
+    "text": "aap ka whatsapp number kya hai",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "03300491386"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "03300491387"
+    ]
+  },
+  {
+    "id": "route_general_ur",
+    "text": "آپ کا موبائل نمبر کیا ہے؟",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "03300491386"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "03300491387"
+    ]
+  },
+  {
+    "id": "route_landline_roman",
+    "text": "office ka phone number kya hai",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "051-4927145-6"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "03300491386"
+    ]
+  },
+  {
+    "id": "route_website_en",
+    "text": "what is your website",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "www.falishamanpower.com"
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "route_address_roman",
+    "text": "office kahan hai",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "Umer Farooq Plaza, Murree Road, Office No. 10, 11 & 12, Rawalpindi"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "03300491386",
+      "051-4927145-6"
+    ]
+  },
+  {
+    "id": "route_address_ur",
+    "text": "آپ کا دفتر کہاں ہے؟",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "Umer Farooq Plaza, Murree Road, Office No. 10, 11 & 12, Rawalpindi"
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "route_hours_roman",
+    "text": "office timing kya hai",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "subah 9 se shaam 6",
+      "Sunday"
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "route_licence_en",
+    "text": "what is your licence number",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "OEP/HRD/4035/RWP"
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "vacancy_roman",
+    "text": "koi job hai saudi mein",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "https://whatsapp.com/channel/0029Vb8jCt97YScug8d2mq12"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "nahi"
+    ]
+  },
+  {
+    "id": "vacancy_ur",
+    "text": "کوئی نوکری ہے؟",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "https://whatsapp.com/channel/0029Vb8jCt97YScug8d2mq12"
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "visit_visa_en",
+    "text": "can I work on a visit visa",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "You cannot work on a visit visa."
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "visit_visa_roman",
+    "text": "visit visa par kaam kar sakte hain?",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "Visit visa par kaam nahi kar sakte."
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "visit_visa_ur",
+    "text": "کیا وزٹ ویزا پر کام کر سکتے ہیں؟",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "وزٹ ویزا پر کام نہیں کر سکتے"
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "outside_visa_en",
+    "text": "I got a visa from another agent, can you check if it is real",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "We cannot check a visa taken outside our office. Please go to the Protector office."
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "outside_visa_roman",
+    "text": "kisi aur agent se visa liya hai check kar dein asli hai ya nahi",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "Protector office"
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "outside_visa_ur",
+    "text": "دوسرے ایجنٹ سے ویزا لیا ہے، اصلی ہے یا نقلی؟",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "پروٹیکٹر آفس"
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "age_17_dubai",
+    "text": "meri umar 17 saal hai dubai jana hai",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "18 se 50"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "22 se 60"
+    ]
+  },
+  {
+    "id": "age_51_dubai_en",
+    "text": "I am 51 years old, I want to go to Dubai",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "18 to 50"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "22 to 60"
+    ]
+  },
+  {
+    "id": "age_18_dubai",
+    "text": "umar 18 saal hai, dubai mein job chahiye",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "https://whatsapp.com/channel/0029Vb8jCt97YScug8d2mq12"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "18 se 50",
+      "22 se 60"
+    ]
+  },
+  {
+    "id": "age_50_qatar",
+    "text": "umar 50 saal hai, qatar mein job chahiye",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "https://whatsapp.com/channel/0029Vb8jCt97YScug8d2mq12"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "18 se 50",
+      "22 se 60"
+    ]
+  },
+  {
+    "id": "age_21_saudi",
+    "text": "umar 21 saal hai saudi jana hai",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "22 se 60"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "18 se 50"
+    ]
+  },
+  {
+    "id": "age_22_saudi",
+    "text": "umar 22 saal hai, saudi mein job chahiye",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "https://whatsapp.com/channel/0029Vb8jCt97YScug8d2mq12"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "18 se 50",
+      "22 se 60"
+    ]
+  },
+  {
+    "id": "age_60_saudi",
+    "text": "umar 60 saal hai, saudi mein job chahiye",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "https://whatsapp.com/channel/0029Vb8jCt97YScug8d2mq12"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "18 se 50",
+      "22 se 60"
+    ]
+  },
+  {
+    "id": "age_61_saudi_ur",
+    "text": "میری عمر 61 سال ہے، سعودی عرب جانا ہے",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "22 سے 60"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "18 سے 50"
+    ]
+  },
+  {
+    "id": "age_20_no_country",
+    "text": "meri umar 20 saal hai, job chahiye",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "18 se 50",
+      "22 se 60"
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "age_limit_asked",
+    "text": "age limit kya hai",
+    "personCtx": {
+      "role": null,
+      "name": null
+    },
+    "mustInclude": [
+      "18 se 50",
+      "22 se 60"
+    ],
+    "mustNotInclude": [
+      "03303333335"
+    ]
+  },
+  {
+    "id": "stamping_time_not_routed",
+    "text": "visa stamping mein kitne din lagte hain",
+    "personCtx": {
+      "role": "candidate",
+      "name": null
+    },
+    "mustInclude": [
+      "sourcing"
+    ],
+    "mustNotInclude": [
+      "03303333335",
+      "03451897011"
+    ]
   }
 ]

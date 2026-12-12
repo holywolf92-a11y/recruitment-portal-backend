@@ -1,23 +1,38 @@
 import { createLogger } from '../utils/errorHandling';
 import { supabaseAdminClient } from '../config/database';
 import { normalizePhoneE164 } from './candidateService';
-import { PUBLIC_JOBS_URL, resolveFrontendUrl } from '../utils/publicUrl';
+import { resolveFrontendUrl } from '../utils/publicUrl';
 import { classifyWhatsAppIntent, getEscalationMatrixEntry, getIntentMatrixEntry, resolveIntentAction, type WhatsAppIntentId } from './whatsappIntentService';
 import { assessFalishaKnowledgeSupport, buildFalishaKnowledgeContext, type KnowledgeSupportLevel } from './falishaKnowledgeBaseService';
 import { SOCIAL_LINKS } from '../config/socialLinks';
 import { detectLanguage, languageForPhone, OFFICE_HOURS_EN, type ReplyLanguage } from './whatsappAssistant/language';
-import { handoffNoticeText, OFFICE_ADDRESS, OFFICE_MAP_URL, type HandoffReason } from './whatsappAssistant/messages';
+import { handoffNoticeText, type HandoffReason } from './whatsappAssistant/messages';
+import {
+  asksForVacancies,
+  CV_EMAIL,
+  CV_WHATSAPP,
+  EMPLOYER_PHONE,
+  MAIN_WHATSAPP,
+  OFFICE_ADDRESS,
+  OFFICE_LANDLINE,
+  routeAnswer,
+  SAUDI_SERVICES_PHONE,
+  VACANCY_CHANNEL_URL,
+  WEBSITE,
+} from './whatsappAssistant/contactRouting';
+import { AGE_LIMITS } from './whatsappAssistant/ageRules';
+import { contactTypeSignal } from './whatsappAssistant/contactType';
+import { routedReplyFor } from './whatsappAssistant/routingQuestions';
 import { phoneOrFilter, samePhone } from './whatsappAssistant/phone';
 
 const logger = createLogger('WhatsAppAIService');
 const FRONTEND_URL = resolveFrontendUrl(process.env.FRONTEND_URL || process.env.PUBLIC_FRONTEND_URL || undefined);
-const JOBS_URL = process.env.WHATSAPP_BOT_JOBS_URL || PUBLIC_JOBS_URL;
-const SUPPORT_EMAIL = 'cv@falishamanpower.com';
-// Employers get Raja Abid's direct line; everyone else the business WhatsApp (API) number.
-const EMPLOYER_SUPPORT_PHONE = '+923303333335';
-const SUPPORT_WHATSAPP = '+923300491387';
-function supportPhoneLine(role: AIUserRole): string {
-  return role === 'employer' ? `Phone (Raja Abid): ${EMPLOYER_SUPPORT_PHONE}` : `WhatsApp: ${SUPPORT_WHATSAPP}`;
+
+/** Numbers as the owner gave them (contactRouting.ts): employers have their own, everyone else the rest. */
+function supportPhoneLines(role: AIUserRole): string[] {
+  return role === 'employer'
+    ? [`Phone: ${EMPLOYER_PHONE}`]
+    : [`Office: ${OFFICE_LANDLINE}`, `WhatsApp: ${MAIN_WHATSAPP}`, `Email: ${CV_EMAIL}`];
 }
 
 /** Address, hours and the right number. Owner-confirmed hours: Mon–Sat 9am–6pm, Sunday closed. */
@@ -25,10 +40,9 @@ function buildOfficeContactReply(role: AIUserRole): string {
   return [
     '📍 *Falisha Manpower Enterprises*',
     OFFICE_ADDRESS,
-    `🗺 ${OFFICE_MAP_URL}`,
     `🕘 ${OFFICE_HOURS_EN}`,
-    supportPhoneLine(role),
-    `Email: ${SUPPORT_EMAIL}`,
+    ...supportPhoneLines(role),
+    `Website: ${WEBSITE}`,
   ].join('\n');
 }
 
@@ -72,7 +86,8 @@ function normalizeText(value: string): string {
   return String(value || '').trim().toLowerCase();
 }
 
-function buildSocialLinksReply(): string {
+/** The WhatsApp channel is for candidates (vacancies): employers get the other pages only. */
+function buildSocialLinksReply(role: AIUserRole): string {
   return [
     '🌐 *Stay connected with Falisha Manpower Enterprises:*',
     '',
@@ -82,7 +97,7 @@ function buildSocialLinksReply(): string {
     `🎵 TikTok: ${SOCIAL_LINKS.tiktok}`,
     `𝕏 X: ${SOCIAL_LINKS.x}`,
     `▶️ YouTube: ${SOCIAL_LINKS.youtube}`,
-    ...(SOCIAL_LINKS.whatsappChannel ? [`💬 WhatsApp Channel: ${SOCIAL_LINKS.whatsappChannel}`] : []),
+    ...(role !== 'employer' ? [`💬 WhatsApp Channel: ${VACANCY_CHANNEL_URL}`] : []),
     '',
     '_Follow us for job updates, success stories, and more!_',
   ].join('\n');
@@ -138,7 +153,7 @@ function buildUnsupportedFactReply(intentId: WhatsAppIntentId, personCtx: Person
   }
 
   if (intentId === 'pricing_quote') {
-    return 'Charges depend on the job category, so I cannot quote an exact amount here.';
+    return routeAnswer(personCtx.role === 'employer' ? 'employer' : 'fees', 'english');
   }
 
   if (personCtx.role === 'candidate') {
@@ -163,14 +178,9 @@ function asksForUnsupportedCompensationDetail(text: string): boolean {
 function buildDeterministicReply(intentId: WhatsAppIntentId, context: WhatsAppConversationContext, personCtx: PersonContext): string | null {
   switch (intentId) {
     case 'social_links':
-      return buildSocialLinksReply();
+      return buildSocialLinksReply(personCtx.role);
     case 'job_listings':
-      return [
-        '💼 *Browse current jobs at Falisha Manpower Enterprises:*',
-        JOBS_URL,
-        '',
-        `If you want to apply online, use: ${FRONTEND_URL}/apply/candidate`,
-      ].join('\n');
+      return routeAnswer(personCtx.role === 'employer' ? 'employer' : 'vacancies', replyLanguageFor(context));
     case 'portal_access': {
       const portalUrl = buildPortalUrl(personCtx.role);
       if (personCtx.role === 'employer') {
@@ -282,6 +292,20 @@ export function decideWhatsAppReply(context: WhatsAppConversationContext): Whats
     intentId: intent.id,
     limit: 3,
   });
+
+  // The owner's routing (12 Dec 2026): same answers as the assistant. Fees and "talk to a person"
+  // keep their own path below (they also alert staff).
+  if (action !== 'escalate') {
+    const language = replyLanguageFor(context);
+    const said = [...(context.messageHistory || []).filter((m) => m.role === 'user').map((m) => m.content), context.text].join('\n');
+    const hiring = !personCtx.role && contactTypeSignal(context.text)?.type === 'employer';
+    // "naukri chahiye", "کوئی نوکری ہے؟": the intent patterns below only know the English words.
+    const wantsJob = personCtx.role !== 'employer' && ['unknown', 'greeting', 'job_listings'].includes(intent.id) && asksForVacancies(context.text);
+    const routed = hiring
+      ? routeAnswer('employer', language)
+      : routedReplyFor(context.text, personCtx.role, language, said) ?? (wantsJob ? routeAnswer('vacancies', language) : null);
+    if (routed) return { reply: routed, intentId: intent.id, action: 'deterministic', shouldSwitchToHuman: false };
+  }
 
   if (asksForUnsupportedCompensationDetail(context.text) && intent.id !== 'pricing_quote') {
     return {
@@ -503,16 +527,20 @@ You are Ayesha, who answers WhatsApp for Falisha Manpower Enterprises, an overse
 - If the user asks for status, use only the supplied account context.
 - If account data is missing, ask one specific question instead of giving a vague fallback.
 - Never invent prices, timelines, approvals, placements, visa or interview dates, or legal claims.
-- Money: never state any fee, cost or amount. Fees depend on the job category and only the team can confirm them. Never ask for money or bank details.
+- Money: never state any fee, cost or amount. For fees and costs give only the office landline (see below). Never ask for money or bank details.
 - If a business fact is not in the verified knowledge block or account context, say you do not have that detail right now and have passed the question on to the office. Never say someone will confirm, call or reply. Do not guess.
 - If the customer already sent their CV, never ask for it again.
 
-# Office facts (verified)
-- Office: ${OFFICE_ADDRESS}. Map: ${OFFICE_MAP_URL}
-- Office hours: ${OFFICE_HOURS_EN}
-- Employers who want to hire workers: Raja Abid, direct phone ${EMPLOYER_SUPPORT_PHONE}.
-- Everyone else: this WhatsApp chat is the right place; the team replies here.
-- Give these only when they help or are asked for. Never paste a long contact block or sign your messages.
+# Contact routing (verified). Give the ONE right answer and nothing more, written exactly as here
+- Fees, expenses, costs, other office information: office landline ${OFFICE_LANDLINE} (Monday to Saturday, 9am to 6pm).
+${ctx.role === 'candidate' || ctx.role === 'partner' ? '' : `- Employers who need manpower for abroad: ${EMPLOYER_PHONE}. Employers only: never give it to a job seeker.\n`}- Saudi visa stamping, work visa processing, family visit: ${SAUDI_SERVICES_PHONE}.
+- Where to send the CV on WhatsApp: here in this chat, ${CV_WHATSAPP}. By email: ${CV_EMAIL}.
+- Main WhatsApp / mobile, general contact: ${MAIN_WHATSAPP}. Website: ${WEBSITE}.
+- Office address: ${OFFICE_ADDRESS}. Hours: ${OFFICE_HOURS_EN} Phone calls only in office hours.
+${ctx.role === 'employer' ? '' : `- A job seeker who asks for a job or vacancies: send our WhatsApp channel ${VACANCY_CHANNEL_URL}. Never send it to an employer, and never say there is no job.\n`}- A visa taken from another agent: "We cannot check a visa taken outside our office. Please go to the Protector office."
+- Visit visa: "You cannot work on a visit visa."
+- Visa age limit: ${AGE_LIMITS.other.min} to ${AGE_LIMITS.other.max} years for all countries except Saudi Arabia, ${AGE_LIMITS.saudi.min} to ${AGE_LIMITS.saudi.max} for Saudi Arabia, both ends included. Never ask for the age; mention the limit only if they state an age outside it or ask.
+- Never paste a long contact block or sign your messages.
 
 # Style
 - Polite and warm, like an experienced Pakistani recruitment receptionist ("ji", "aap", "shukriya").
@@ -552,7 +580,7 @@ Your responsibilities:
 - Keep replies warm, encouraging, and concise (2-3 sentences max for WhatsApp)
 
 Rules:
-- Never state a fee or amount (fees depend on the job category; the team confirms them)
+- Never state a fee or amount (give the office landline ${OFFICE_LANDLINE})
 - Don't guarantee a placement, a date or a visa, and don't invent statuses not shown above
 - If profile data is insufficient, ask one focused follow-up question`;
   }
@@ -579,11 +607,11 @@ ${profile.length ? profile.map(l => `• ${l}`).join('\n') : '• Account not ye
 Your responsibilities:
 - Reference their specific hiring requirement when relevant (professions, quantity, country)
 - Explain the recruitment process: sourcing → screening → interviews → visa → deployment
-- If their lead status is "new", confirm their requirement is with the business team and give Raja Abid's direct line once
+- If their lead status is "new", give the employer number ${EMPLOYER_PHONE} once, and nothing more
 - Keep replies professional, confident, and concise (2-4 sentences max for WhatsApp)
 
 Rules:
-- Never quote prices or terms — charges depend on the job category; the business team confirms them
+- Never quote prices or terms; for those give the employer number ${EMPLOYER_PHONE}
 - Don't invent statuses or timelines beyond what's in the profile above
 - Escalate only complex legal, compliance, or custom commercial questions`;
   }
@@ -628,8 +656,8 @@ You are speaking with a new contact. We don't have their profile on record yet.
 
 Your responsibilities:
 - Greet them back, introduce yourself once as Ayesha from Falisha Manpower Enterprises, and find out what they need. If they already said it, skip that question.
-- Job seekers: ask their trade and preferred country, and ask them to send their CV here as a PDF (or apply at ${FRONTEND_URL}/apply/candidate).
-- Employers who need workers: ask for the company, country and the trades with numbers here in the chat (no web form), and give Raja Abid's direct line ${EMPLOYER_SUPPORT_PHONE}.
+- Job seekers: ask their trade and preferred country, and ask them to send their CV here as a PDF. If they ask for a job or vacancies, send the WhatsApp channel link.
+- Employers who need workers: ask for the company, country and the trades with numbers here in the chat (no web form), and give the employer number ${EMPLOYER_PHONE}.
 - Agencies and partners: ${FRONTEND_URL}/apply/partner
 - Keep the reply brief and friendly (2-3 sentences max for WhatsApp)`;
 }

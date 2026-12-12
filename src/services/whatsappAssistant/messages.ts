@@ -2,17 +2,13 @@
  * Fixed WhatsApp wording that code sends without an AI call: file acknowledgements,
  * hand-off notices and the line sent when the AI cannot answer.
  *
- * Rules (owner, 6 Dec 2026): the assistant speaks as a woman; no fee amounts (they depend
- * on the job category); employers → Raja Abid's direct line, everyone else → this chat.
+ * Rules (owner, 6 and 12 Dec 2026): the assistant speaks as a woman; no fee amounts, fees
+ * questions get the office landline; employers get the employer number and nothing more.
+ * Numbers and the address come from contactRouting.ts.
  */
 import { officeStatus, type OfficeStatus, type ReplyLanguage } from './language';
 import { assistantMode } from './assistantMode';
-
-export const EMPLOYER_CONTACT_PHONE = '+92 330 333 3335';
-export const EMPLOYER_CONTACT_NAME = 'Raja Abid';
-export const OFFICE_ADDRESS =
-  'Office No. 10, 11 & 12, 1st Floor, Umer Farooq Plaza, Murree Road, Chandni Chowk, Rawalpindi, Pakistan (near Meezan Bank)';
-export const OFFICE_MAP_URL = 'https://maps.app.goo.gl/bA7XTJzFKaRb9BgB8';
+import { routeAnswer } from './contactRouting';
 
 type Lang3 = 'roman_urdu' | 'urdu' | 'english';
 function lang3(lang: ReplyLanguage): Lang3 {
@@ -88,21 +84,14 @@ export function fileAckText(kind: FileKind, lang: ReplyLanguage): string {
 
 export type HandoffReason = 'asked_for_person' | 'fees' | 'employer_commercial' | 'ai_failed';
 
-const HANDOFF: Record<HandoffReason, Record<Lang3, string>> = {
+/** Fees and employer terms are answered with a number (contactRouting.ts), not with a hand-off line. */
+type PassedOnReason = Exclude<HandoffReason, 'fees' | 'employer_commercial'>;
+
+const HANDOFF: Record<PassedOnReason, Record<Lang3, string>> = {
   asked_for_person: {
     roman_urdu: 'Ji zaroor. Main aapki baat Falisha team tak pohancha rahi hoon — wo isi chat mein aapko jawab denge.',
     english: "Of course. I've passed your message to the Falisha team — they will reply to you in this chat.",
     urdu: 'جی ضرور۔ میں آپ کی بات فلیشا ٹیم تک پہنچا رہی ہوں — وہ اسی چیٹ میں آپ کو جواب دیں گے۔',
-  },
-  fees: {
-    roman_urdu: 'Fees job ki category par depend karti hai, is liye sahi amount hamari team hi bata sakti hai. Main aapka sawal team ko de rahi hoon — wo isi chat mein jawab denge.',
-    english: "Fees depend on the job category, so only our team can confirm the exact amount. I've passed your question to the team — they will reply in this chat.",
-    urdu: 'فیس جاب کی کیٹیگری پر منحصر ہے، اس لیے صحیح رقم ہماری ٹیم ہی بتا سکتی ہے۔ میں آپ کا سوال ٹیم کو دے رہی ہوں — وہ اسی چیٹ میں جواب دیں گے۔',
-  },
-  employer_commercial: {
-    roman_urdu: `Hamare charges job category aur aapki requirement par depend karte hain, is liye hamari business team aapko sahi terms batayegi — wo isi chat mein jawab denge. Aap ${EMPLOYER_CONTACT_NAME} sahib se seedha ${EMPLOYER_CONTACT_PHONE} par bhi baat kar sakte hain.`,
-    english: `Our charges depend on the job category and your requirement, so our business team will confirm the exact terms — they will reply in this chat. You can also call ${EMPLOYER_CONTACT_NAME} directly on ${EMPLOYER_CONTACT_PHONE}.`,
-    urdu: `ہمارے چارجز جاب کیٹیگری اور آپ کی ضرورت پر منحصر ہیں، اس لیے ہماری بزنس ٹیم آپ کو صحیح شرائط بتائے گی — وہ اسی چیٹ میں جواب دیں گے۔ آپ ${EMPLOYER_CONTACT_NAME} صاحب سے براہ راست ${EMPLOYER_CONTACT_PHONE} پر بھی بات کر سکتے ہیں۔`,
   },
   ai_failed: {
     roman_urdu: 'Maazrat, is waqt main aapke sawal ka jawab nahi de pa rahi. Main ise team ko de rahi hoon — wo isi chat mein jawab denge.',
@@ -115,21 +104,11 @@ const HANDOFF: Record<HandoffReason, Record<Lang3, string>> = {
  * Live assistant mode (owner, 7 Dec 2026): staff rarely reply, so never say that someone will
  * reply or talk to them; only that it was passed on to the office.
  */
-const HANDOFF_LIVE: Record<HandoffReason, Record<Lang3, string>> = {
+const HANDOFF_LIVE: Record<PassedOnReason, Record<Lang3, string>> = {
   asked_for_person: {
     roman_urdu: 'Ji zaroor. Maine aapki baat Falisha office tak pohancha di hai. Is dauran agar aap kuch poochna chahein to main yahin hoon.',
     english: "Of course. I've passed your message on to the Falisha office. In the meantime, I'm here if you'd like to ask anything.",
     urdu: 'جی ضرور۔ میں نے آپ کی بات فلیشا آفس تک پہنچا دی ہے۔ اس دوران اگر آپ کچھ پوچھنا چاہیں تو میں یہیں ہوں۔',
-  },
-  fees: {
-    roman_urdu: 'Fees job ki category par depend karti hai, is liye sahi amount office hi confirm karta hai. Maine aapka sawal office tak pohancha diya hai.',
-    english: "Fees depend on the job category, so only the office can confirm the exact amount. I've passed your question on to the office.",
-    urdu: 'فیس جاب کی کیٹیگری پر منحصر ہے، اس لیے صحیح رقم آفس ہی کنفرم کرتا ہے۔ میں نے آپ کا سوال آفس تک پہنچا دیا ہے۔',
-  },
-  employer_commercial: {
-    roman_urdu: `Hamare charges job category aur aapki requirement par depend karte hain. Sahi terms ke liye aap ${EMPLOYER_CONTACT_NAME} sahib se seedha ${EMPLOYER_CONTACT_PHONE} par baat kar sakte hain.`,
-    english: `Our charges depend on the job category and your requirement. For exact terms, please call ${EMPLOYER_CONTACT_NAME} directly on ${EMPLOYER_CONTACT_PHONE}.`,
-    urdu: `ہمارے چارجز جاب کیٹیگری اور آپ کی ضرورت پر منحصر ہیں۔ صحیح شرائط کے لیے آپ ${EMPLOYER_CONTACT_NAME} صاحب سے براہ راست ${EMPLOYER_CONTACT_PHONE} پر بات کر سکتے ہیں۔`,
   },
   ai_failed: {
     roman_urdu: 'Maazrat, is waqt main aapke sawal ka jawab nahi de pa rahi. Maine ise office tak pohancha diya hai.',
@@ -197,10 +176,16 @@ export function officeClosedNote(lang: ReplyLanguage, status: OfficeStatus = off
 
 /**
  * Hand-off notice, plus the office hours if it is closed. Live assistant mode: "passed on to the
- * office" only; otherwise (old bot) the team is said to reply here.
+ * office" only; otherwise (old bot) the team is said to reply here. Fees and employer terms:
+ * the number to call, in every mode.
  */
 export function handoffNoticeText(reason: HandoffReason, lang: ReplyLanguage, status: OfficeStatus = officeStatus()): string {
   const l = lang3(lang);
+  if (reason === 'fees' || reason === 'employer_commercial') {
+    const opens = officeOpensNote(lang, status); // already says the office hours
+    const answer = reason === 'fees' ? routeAnswer('fees', lang, { withHours: !opens }) : routeAnswer('employer', lang);
+    return opens ? `${answer}\n\n${opens}` : answer;
+  }
   if (assistantMode() === 'live') {
     const opens = status.open || !status.next ? null : OPENS_NOTE[l][status.next];
     return opens ? `${HANDOFF_LIVE[reason][l]}\n\n${opens}` : HANDOFF_LIVE[reason][l];

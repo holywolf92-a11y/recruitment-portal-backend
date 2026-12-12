@@ -16,6 +16,8 @@ import { fileKindOf, handoffNoticeText, officeOpensNote, type HandoffReason } fr
 import type { OfficeStatus, ReplyLanguage } from './language';
 import { estimateCostUsd } from './decisionLog';
 import { toldInChat, toldInChatLine } from './toldInChat';
+import { ageAdviceForTurn, ageAdviceLine, ageLimitText } from './ageRules';
+import { ASKS_FEES_RE, asksForVacancies, routeAnswer, VACANCY_CHANNEL_URL } from './contactRouting';
 
 export const DEFAULT_ASSISTANT_MODEL = 'gpt-6-luna';
 export const DEFAULT_ASSISTANT_FALLBACK_MODEL = 'gpt-4o-mini';
@@ -194,11 +196,13 @@ export interface ContextInput {
 /** An assistant message that already introduced itself (as Ayesha, or the old "AI assistant" line). */
 const INTRO_RE = /\bAyesha\b|\bAisha\b|عائشہ|عائشة|\bAI\b[^.\n]{0,25}(assistant|assistent)|AI اسسٹنٹ|اے آئی|مساعدة? (افتراضي|افتراضية|ذكي|ذكية)/i;
 
-export function buildContextBlock(input: ContextInput & { introduced?: boolean; toldLine?: string | null }): string {
+export function buildContextBlock(input: ContextInput & { introduced?: boolean; toldLine?: string | null; ageLine?: string | null; sendVacancies?: boolean }): string {
   return [
     `# REPLY LANGUAGE: ${input.language} (detected from the customer's latest message; use it)`,
     `# INTRODUCED: ${input.introduced ? 'yes, you already introduced yourself in this chat; do not do it again' : 'not yet in this chat'}`,
     ...(input.toldLine ? [`# THE CUSTOMER ALREADY TOLD YOU: ${input.toldLine}`] : []),
+    ...(input.ageLine ? [`# THE CUSTOMER'S AGE: ${input.ageLine}`] : []),
+    ...(input.sendVacancies ? [`# ASKED FOR A JOB: yes, and the channel link is not sent yet: if this is a job seeker, include the VACANCIES channel link in this reply, as its own sentence, like: "${routeAnswer('vacancies', input.language)}"`] : []),
     `# ALREADY SENT IN THIS CHAT: ${input.alreadySent.length ? input.alreadySent.join(' ') : 'nothing yet'} (do not send these again unless asked)`,
     `# OFFICE NOW: ${officeNowLine(input.office)}`,
     '',
@@ -217,7 +221,7 @@ export function buildContextBlock(input: ContextInput & { introduced?: boolean; 
     '# JOBS (open listings)',
     input.jobs.length
       ? input.jobs.join('\n')
-      : '(no matching listings here. Never tell the customer there is no job: say their details are noted and we will update them when a suitable job comes up)',
+      : '(no matching listings here. Never tell the customer there is no job: say their details are noted and we will update them when a suitable job comes up; if they asked for vacancies, send the VACANCIES channel link)',
   ].join('\n');
 }
 
@@ -326,7 +330,11 @@ export async function draftAssistantReply(input: DraftInput): Promise<DraftResul
   // The whole chat (the model sees only the last HISTORY_TURNS), plus the card's country.
   const cardCountry = [input.card.fields.preferred_country, input.card.fields.country].filter(Boolean).join(' ');
   const customerSaid = [...input.history.filter((t) => t.role === 'user').map((t) => t.content), burstText, cardCountry].join('\n');
-  const context = buildContextBlock({ ...input, introduced, toldLine: toldInChatLine(toldInChat(customerSaid)) });
+  // Age limits are for people who want to go abroad, not for an employer describing workers.
+  const aboutThemselves = !input.card.type || !['employer', 'agency', 'partner', 'staff'].includes(input.card.type);
+  const age = aboutThemselves ? ageAdviceForTurn(burstText, customerSaid) : null;
+  const sendVacancies = aboutThemselves && age?.kind !== 'outside' && asksForVacancies(burstText) && !input.alreadySent.includes(VACANCY_CHANNEL_URL);
+  const context = buildContextBlock({ ...input, introduced, toldLine: toldInChatLine(toldInChat(customerSaid)), ageLine: age ? ageAdviceLine(age, input.language) : null, sendVacancies });
   const messages: Array<{ role: string; content: string }> = [
     { role: 'system', content: CORE_PROMPT },
     { role: 'system', content: context },
@@ -380,6 +388,9 @@ export async function draftAssistantReply(input: DraftInput): Promise<DraftResul
       factLabels: input.facts.map((f) => f.label),
       alreadySent: input.alreadySent,
       customerSaid,
+      cardType: input.card.type,
+      cardTypeFinal: input.card.typeSource === 'record' || input.card.typeSource === 'staff',
+      age,
     });
     checks.push(...check.fired.map((c) => (pass ? `retry:${c}` : c)));
     if (!check.regenerate.length || pass === 1) break;
@@ -407,6 +418,12 @@ export async function draftAssistantReply(input: DraftInput): Promise<DraftResul
   } else if (!reply && !(isClosingMessage(burstText) && !handoff.needed)) {
     reply = holdingReply(handoff.needed ? 'asked_for_person' : 'ai_failed', input);
     checks.push('empty_replaced_with_holding_line');
+  } else if (check?.missing && input.language !== 'arabic') {
+    // Owner's routing (12 Dec 2026) still left out after the retry: code adds the line itself.
+    const line = check.missing === 'age_limit' ? ageLimitText(age!.limits, input.language) : routeAnswer(check.missing, input.language);
+    if (check.fired.includes('landline_to_employer')) reply = line;
+    else reply = check.missing === 'age_limit' ? `${line}\n${reply}` : `${reply}\n${line}`;
+    checks.push(`added_by_code:${check.missing}`);
   }
 
   // Type: a record or staff type is final; the AI may only fill in an unknown or weaker one.
@@ -448,6 +465,13 @@ export async function draftAssistantReply(input: DraftInput): Promise<DraftResul
   if (!handoff.needed && actions.some((a) => a.action === 'save_agency_lead' && a.status === 'ok')) {
     handoff = { needed: true, reason: 'agency_partnership', urgency: 'normal', note: handoff.note || 'Agency details collected; partnerships team to reply.' };
     checks.push('agency_handoff_added');
+  }
+
+  // An employer asking about charges is a sales question: staff must know, whatever number was given.
+  const typeNow = contactType.accepted ? contactType.proposed : input.card.type;
+  if (output && !handoff.needed && typeNow === 'employer' && ASKS_FEES_RE.test(burstText)) {
+    handoff = { needed: true, reason: 'employer_commercial', urgency: 'normal', note: handoff.note || 'Employer asked about charges.' };
+    checks.push('employer_handoff_added');
   }
 
   // Handed over while the office is closed: tell the customer when it opens.

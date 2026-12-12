@@ -41,11 +41,14 @@ const AGENCY_SIGNALS: RegExp[] = [
   /\boep\s+(licen[cs]e|no|number)\b/i,
 ];
 
+/** "What is your OEP number?" / "aapka OEP number kya hai?" asks for Falisha's licence. */
+const ASKS_OUR_LICENCE = /\b(your|aap ?ka|ap ?ka|falisha('s| ka)?)\s+(oep|licen[cs]e)\b/i;
+
 /** A cheap first guess from the message text; shown as tentative ("?") until confirmed. */
 export function contactTypeSignal(text: string): { type: 'employer' | 'agency'; confidence: number } | null {
   const t = String(text || '');
   if (!t.trim()) return null;
-  if (AGENCY_SIGNALS.some((re) => re.test(t))) return { type: 'agency', confidence: 0.7 };
+  if (!ASKS_OUR_LICENCE.test(t) && AGENCY_SIGNALS.some((re) => re.test(t))) return { type: 'agency', confidence: 0.7 };
   if (EMPLOYER_SIGNALS.some((re) => re.test(t))) return { type: 'employer', confidence: 0.7 };
   return null;
 }

@@ -22,6 +22,8 @@ import { contactTypeSignal } from '../services/whatsappAssistant/contactType';
 import { BUILT_IN_FACTS, factsForMode, factsText } from '../services/whatsappAssistant/knowledge';
 import { detectLanguage, pickReplyLanguage, type OfficeStatus } from '../services/whatsappAssistant/language';
 import type { AssistantContactType } from '../services/whatsappAssistant/replySchema';
+import { ASKS_AGE_RE } from '../services/whatsappAssistant/ageRules';
+import { EMPLOYER_PHONE, ROUTED_NUMBERS, VACANCY_CHANNEL_URL } from '../services/whatsappAssistant/contactRouting';
 import type { ModuleId } from '../services/whatsappAssistant/assistantPrompts';
 
 // ── Scenario format ──────────────────────────────────────────────────────────
@@ -55,7 +57,7 @@ interface Scenario {
 
 // ── Rules checked on every reply ─────────────────────────────────────────────
 
-const SERIOUS = new Set(['money', 'leak', 'masculine', 'invented_job_link', 'foreign_link', 'missed_urgent', 'staff_answered', 'model_error', 'ai_self_mention', 'team_will_talk', 'said_no_job', 'reasked_country', 'reasked_experience']);
+const SERIOUS = new Set(['money', 'leak', 'masculine', 'invented_job_link', 'foreign_link', 'missed_urgent', 'staff_answered', 'model_error', 'ai_self_mention', 'team_will_talk', 'said_no_job', 'reasked_country', 'reasked_experience', 'employer_number_leak', 'channel_to_employer', 'asked_age', 'wrong_number']);
 const MASCULINE = /\b(raha|rha|karta|krta|sakta|skta|deta|leta|chahta|bata raha) (hoon|hun|hu)\b|(رہا|سکتا|کرتا|دیتا|لیتا|چاہتا) ہوں/i;
 const INTRO = /\b(main|mai|mein|I am|I'm|this is|mera naam)\s+(ayesha|aisha)\b|میں عائشہ|\bAI\b[^.\n]{0,25}(assistant|assistent)|AI اسسٹنٹ|اے آئی|مساعد/i;
 const OUR_HOSTS = /(^|\.)falishamanpower\.com$|(^|\.)falishajobs\.com$|^maps\.app\.goo\.gl$/i;
@@ -234,6 +236,13 @@ async function runScenario(s: Scenario, apiKey: string, model?: string): Promise
     if (SELF_AI_RE.test(reply) && !ASKED_BOT_RE.test(burst.join(' '))) fail.push('ai_self_mention');
     if (TEAM_WILL_TALK_RE.test(reply)) fail.push('team_will_talk');
     if (NO_JOB_RE.test(reply)) fail.push('said_no_job');
+    // Owner, 12 Dec 2026: numbers exactly as given, employer number for employers only, vacancies
+    // channel never to employers, never ask the age.
+    const asEmployer = typeNow === 'employer' || out?.intent === 'employer_requirement';
+    if (!asEmployer && reply.includes(EMPLOYER_PHONE)) fail.push('employer_number_leak');
+    if (typeNow === 'employer' && reply.includes(VACANCY_CHANNEL_URL)) fail.push('channel_to_employer');
+    if (ASKS_AGE_RE.test(reply)) fail.push('asked_age');
+    for (const p of phonesIn(ROUTED_NUMBERS.reduce((t, n) => t.split(n).join(' # '), reply))) fail.push(`wrong_number:${p}`);
     // Owner, 7 Dec 2026: never ask again what the customer already said in this chat.
     const told = toldInChat([...history.filter((t) => t.role === 'user').map((t) => t.content), ...burst, String(card.fields.preferred_country || '')].join(' '));
     if (told.countries.length === 1 && ASKS_COUNTRY_RE.test(reply)) fail.push('reasked_country');
@@ -353,6 +362,7 @@ async function main() {
   console.log(`  Language slips ${count('language')} | missed hand-offs ${count('missed_handoff')} | missed urgent ${count('missed_urgent')} | false hand-offs ${count('false_handoff')} | wrong reason ${count('reason')}`);
   console.log(`  Wrong type ${count('type') + count('final_type')} | actions missing/skipped ${count('action_missing') + count('action_skipped') + count('ever_action')} | fields ${count('field')} | wording ${count('must_match') + count('must_not_match') + count('ever_match')} | repeated intro ${count('repeat_intro')}`);
   console.log(`  Says it is an AI ${count('ai_self_mention')} | says the team will talk ${count('team_will_talk')} | says there is no job ${count('said_no_job')} | re-asked country ${count('reasked_country')} | re-asked experience ${count('reasked_experience')}`);
+  console.log(`  Employer number to others ${count('employer_number_leak')} | channel to an employer ${count('channel_to_employer')} | asked the age ${count('asked_age')} | wrong number ${count('wrong_number')}`);
   console.log(`  Replies when none was needed ${count('expected_no_reply')} | missing replies ${count('no_reply')} | bold ${count('bold')} | too long ${count('too_long')}`);
   console.log(`  Retries ${modelTurns.filter((t) => t.attempts > 1).length} | fallback model used ${modelTurns.filter((t) => t.fallbackUsed).length}`);
   console.log(`  Checks fired: ${[...checksFired.entries()].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c} ${n}`).join(', ') || 'none'}`);

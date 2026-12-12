@@ -1,4 +1,16 @@
 import { SOCIAL_LINKS } from '../config/socialLinks';
+import { AGE_LIMITS } from './whatsappAssistant/ageRules';
+import {
+  CV_EMAIL,
+  CV_WHATSAPP,
+  EMPLOYER_PHONE,
+  MAIN_WHATSAPP,
+  OFFICE_ADDRESS,
+  OFFICE_LANDLINE,
+  SAUDI_SERVICES_PHONE,
+  VACANCY_CHANNEL_URL,
+  WEBSITE,
+} from './whatsappAssistant/contactRouting';
 
 export type KnowledgeAudience = 'all' | 'candidate' | 'employer' | 'partner';
 
@@ -73,6 +85,11 @@ const KNOWLEDGE_SOURCES: KnowledgeSourceRef[] = [
     purpose: 'Employer-safe CV footer with public support email and phone number.',
   },
   {
+    id: 'contact_routing',
+    path: 'src/services/whatsappAssistant/contactRouting.ts',
+    purpose: 'Owner-approved contact routing: which number, email, link or address answers which question.',
+  },
+  {
     id: 'whatsapp_bot_jobs',
     path: 'src/services/whatsappBotService.ts',
     purpose: 'WhatsApp bot job browsing copy and jobs URL usage.',
@@ -85,7 +102,7 @@ const KNOWLEDGE_SOURCES: KnowledgeSourceRef[] = [
 ];
 
 const FALISHA_KNOWLEDGE_BASE: KnowledgeBase = {
-  version: '2026-04-11.whatsapp-kb.v1',
+  version: '2026-12-12.whatsapp-kb.v2',
   sources: KNOWLEDGE_SOURCES,
   articles: [
     {
@@ -110,11 +127,35 @@ const FALISHA_KNOWLEDGE_BASE: KnowledgeBase = {
       intents: ['office_contact'],
       tags: ['contact', 'email', 'phone', 'support'],
       facts: [
-        'Canonical support email: cv@falishamanpower.com.',
-        'Public contact phone used in employer-safe CV footer: +923303333335.',
-        'Canonical frontend URL: https://falishajobs.com.',
+        `Fees, expenses and other office information: office landline ${OFFICE_LANDLINE} (Monday to Saturday, 9am to 6pm).`,
+        `Main WhatsApp / mobile for general contact: ${MAIN_WHATSAPP}.`,
+        `CV on WhatsApp: ${CV_WHATSAPP} (this chat). CV by email: ${CV_EMAIL}.`,
+        `Saudi visa stamping, work visa processing and family visit: ${SAUDI_SERVICES_PHONE}.`,
+        `Office address: ${OFFICE_ADDRESS}. Website: ${WEBSITE}.`,
       ],
-      sourceIds: ['email_service', 'cv_generator', 'public_urls'],
+      sourceIds: ['contact_routing'],
+    },
+    {
+      id: 'employer_contact',
+      title: 'Contact for employers who need manpower',
+      audience: ['employer'],
+      intents: ['office_contact', 'pricing_quote'],
+      tags: ['employer', 'manpower', 'workers', 'hire'],
+      facts: [`Employers who need manpower for abroad: ${EMPLOYER_PHONE}. Employers only.`],
+      sourceIds: ['contact_routing'],
+    },
+    {
+      id: 'visa_rules',
+      title: 'Visa age limits, visit visa and visas from other agents',
+      audience: ['all'],
+      intents: ['document_help', 'recruitment_process'],
+      tags: ['age', 'umar', 'visit', 'protector'],
+      facts: [
+        `Visa age limit: ${AGE_LIMITS.other.min} to ${AGE_LIMITS.other.max} years for all countries except Saudi Arabia; ${AGE_LIMITS.saudi.min} to ${AGE_LIMITS.saudi.max} years for Saudi Arabia (both ends included). Never ask for the age.`,
+        'Nobody can work on a visit visa.',
+        'Falisha cannot check a visa taken outside its office: the person should go to the Protector office.',
+      ],
+      sourceIds: ['contact_routing'],
     },
     {
       id: 'social_channels',
@@ -129,7 +170,7 @@ const FALISHA_KNOWLEDGE_BASE: KnowledgeBase = {
         `TikTok: ${SOCIAL_LINKS.tiktok}`,
         `X: ${SOCIAL_LINKS.x}`,
         `YouTube: ${SOCIAL_LINKS.youtube}`,
-        `WhatsApp Channel: ${SOCIAL_LINKS.whatsappChannel}`,
+        `WhatsApp Channel (job seekers only, never employers): ${VACANCY_CHANNEL_URL}`,
       ],
       sourceIds: ['public_portal'],
     },
@@ -143,7 +184,6 @@ const FALISHA_KNOWLEDGE_BASE: KnowledgeBase = {
         'Job seeker application link: https://falishajobs.com/apply/candidate',
         'Employer application link: https://falishajobs.com/apply/employer',
         'Partner application link: https://falishajobs.com/apply/partner',
-        'Jobs listing page: https://falishamanpower.com/jobs',
       ],
       sourceIds: ['public_urls', 'public_portal', 'whatsapp_bot_jobs'],
     },
@@ -154,11 +194,10 @@ const FALISHA_KNOWLEDGE_BASE: KnowledgeBase = {
       intents: ['job_listings'],
       tags: ['job', 'jobs', 'vacancy', 'vacancies', 'ad', 'advert', 'work permit', 'dubai', 'turkey'],
       facts: [
-        'Current job openings are published on https://falishamanpower.com/jobs.',
-        'Job seekers should apply through https://falishajobs.com/apply/candidate.',
-        'If a user asks about a generic ad or work-permit opportunity without a specific job code, guide them to the jobs page and candidate application link.',
+        `Job seekers who ask for vacancies get the WhatsApp channel link: ${VACANCY_CHANNEL_URL}. Never send it to an employer.`,
+        'Job seekers send their CV here in this chat.',
       ],
-      sourceIds: ['public_urls', 'whatsapp_bot_jobs', 'whatsapp_ai'],
+      sourceIds: ['contact_routing'],
     },
     {
       id: 'portal_dashboards',
@@ -234,9 +273,9 @@ const FALISHA_KNOWLEDGE_BASE: KnowledgeBase = {
       tags: ['price', 'pricing', 'quotation', 'charges', 'commercial'],
       facts: [
         'Automated assistants should not quote exact prices or commercial terms.',
-        'Pricing and formal quotations should be handled by the human team.',
+        `Job seekers who ask about fees or expenses are given the office landline ${OFFICE_LANDLINE}; employers are given the employer number.`,
       ],
-      sourceIds: ['whatsapp_ai'],
+      sourceIds: ['contact_routing'],
     },
   ],
 };

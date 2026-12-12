@@ -30,6 +30,19 @@ import { contactTypeSignal } from '../services/whatsappAssistant/contactType';
 import { countriesMentioned, experienceMentioned, toldInChat, toldInChatLine } from '../services/whatsappAssistant/toldInChat';
 import { detectLanguage, pickReplyLanguage } from '../services/whatsappAssistant/language';
 import type { AssistantOutput } from '../services/whatsappAssistant/replySchema';
+import { ageAdvice, ageAdviceForTurn, ageLimitText, ageStated, ASKS_AGE_RE } from '../services/whatsappAssistant/ageRules';
+import {
+  asksForVacancies,
+  EMPLOYER_PHONE,
+  MAIN_WHATSAPP,
+  CV_WHATSAPP,
+  OFFICE_ADDRESS,
+  OFFICE_LANDLINE,
+  routeAnswer,
+  SAUDI_SERVICES_PHONE,
+  VACANCY_CHANNEL_URL,
+  writeNumbersExactly,
+} from '../services/whatsappAssistant/contactRouting';
 
 const results: Array<{ name: string; error?: string }> = [];
 function test(name: string, fn: () => void) {
@@ -109,7 +122,7 @@ test('links: foreign links are removed, ours and FACTS links stay', () => {
 });
 
 test('numbers: only phone numbers from FACTS stay', () => {
-  const ok = stripDisallowedLinksAndNumbers('Raja Abid: +92 330 333 3335', FACTS);
+  const ok = stripDisallowedLinksAndNumbers('Employers: 03303333335, office 051-4927145-6 9am se 6pm', FACTS);
   assert.deepEqual(ok.removed, []);
   const bad = stripDisallowedLinksAndNumbers('Call 0300 1234567 for details', FACTS);
   assert.equal(bad.removed.length, 1);
@@ -286,7 +299,7 @@ test('context block: module text, office closed, facts', () => {
   assert.match(block, /# MODULE: employer\nThis is a company/);
   assert.match(block, /closed now; it opens on Monday at 9am/);
   assert.doesNotMatch(block, /team replies/, 'no promise of a reply in the office line');
-  assert.match(block, /\[EMPLOYER CONTACT\] Employers: Raja Abid/);
+  assert.match(block, /\[EMPLOYER CONTACT\] Employers who need manpower for abroad: 03303333335\./);
   assert.match(block, /\[PAYMENT SAFETY\]/);
 });
 
@@ -473,6 +486,148 @@ test('told in chat: country and years are found and never asked again', () => {
   assert.ok(!fine.fired.some((c) => c.startsWith('reasked')) && !fine.fired.includes('said_no_job'));
   const twoCountries = checkDraft({ ...base, burstText: 'Saudi ya Qatar', customerSaid: 'Saudi ya Qatar', output: output({ reply: 'Ji, aap kis mulk ko pehle chahte hain?' }) });
   assert.ok(!twoCountries.fired.includes('reasked_country'), 'a real choice between two countries may be asked');
+});
+
+// ── Owner's routing, vacancies and eligibility (12 Dec 2026) ─────────────────
+
+test('routing values are exactly what the owner gave', () => {
+  assert.equal(OFFICE_LANDLINE, '051-4927145-6');
+  assert.equal(EMPLOYER_PHONE, '03303333335');
+  assert.equal(SAUDI_SERVICES_PHONE, '03451897011');
+  assert.equal(CV_WHATSAPP, '03300491387');
+  assert.equal(MAIN_WHATSAPP, '03300491386');
+  assert.equal(OFFICE_ADDRESS, 'Umer Farooq Plaza, Murree Road, Office No. 10, 11 & 12, Rawalpindi');
+  assert.equal(VACANCY_CHANNEL_URL, 'https://whatsapp.com/channel/0029Vb8jCt97YScug8d2mq12');
+  for (const value of [OFFICE_LANDLINE, EMPLOYER_PHONE, SAUDI_SERVICES_PHONE, CV_WHATSAPP, MAIN_WHATSAPP, OFFICE_ADDRESS, VACANCY_CHANNEL_URL, 'cv@falishamanpower.com', 'www.falishamanpower.com', 'OEP/HRD/4035/RWP']) {
+    assert.ok(FACTS.includes(value), value);
+  }
+  assert.doesNotMatch(FACTS, /Raja Abid|\+92/);
+});
+
+test('numbers: any spelling of ours becomes the owner\'s spelling; others are untouched', () => {
+  for (const said of ['+92 330 333 3335', '+923303333335', '0330-3333335', '0092 330 3333335', '۰۳۳۰۳۳۳۳۳۳۵']) assert.equal(writeNumbersExactly(said), '03303333335', said);
+  for (const said of ['051-4927145', '0514927145', '+92 51 4927145', '051 4927145-6', '051-4927145/6', '051-4927145-6']) assert.equal(writeNumbersExactly(said), '051-4927145-6', said);
+  assert.equal(writeNumbersExactly('03300491386 aur 03300491387'), '03300491386 aur 03300491387', 'the two 0330 numbers are never mixed up');
+  assert.equal(writeNumbersExactly('0300 1234567, CNIC 35202-1234567-1'), '0300 1234567, CNIC 35202-1234567-1');
+  const kept = checkDraft(draftInput(output({ reply: 'Fees ke liye 051-4927145-6 9am se 6pm call karein, aur CV +92 330 0491387 par.' }), { burstText: 'fees?' }));
+  assert.equal(kept.reply, 'Fees ke liye 051-4927145-6 9am se 6pm call karein, aur CV 03300491387 par.');
+  assert.ok(!kept.fired.includes('removed_links_or_numbers') && !kept.fired.includes('money'));
+  const urdu = checkDraft(draftInput(output({ reply: 'فیس کے لیے آفس 051-4927145-6 پر کال کریں۔' }), { targetLanguage: 'urdu', burstText: 'فیس؟' }));
+  assert.ok(urdu.reply.includes('\u200E051-4927145-6\u200E'), 'kept left to right inside Urdu');
+});
+
+test('employer number: employers only', () => {
+  const says = 'Is ke liye 03303333335 par rabta karein.';
+  const seeker = checkDraft(draftInput(output({ reply: says, contact_type: 'job_seeker' })));
+  assert.ok(seeker.fired.includes('employer_number_to_others') && seeker.regenerate.length > 0 && !seeker.reply.includes(EMPLOYER_PHONE));
+  const agency = checkDraft(draftInput(output({ reply: says, contact_type: 'agency', intent: 'employer_requirement' })));
+  assert.ok(!agency.reply.includes(EMPLOYER_PHONE));
+  const employer = checkDraft(draftInput(output({ reply: says, contact_type: 'employer', intent: 'employer_requirement' }), { burstText: '10 cleaners chahiye' }));
+  assert.ok(employer.reply.includes(EMPLOYER_PHONE) && !employer.missing);
+  const candidateHiring = checkDraft(draftInput(output({ reply: says, contact_type: 'candidate', intent: 'employer_requirement' }), { cardType: 'candidate', cardTypeFinal: true }));
+  assert.ok(candidateHiring.reply.includes(EMPLOYER_PHONE), 'a registered candidate who wants to hire for their own company');
+});
+
+test('employer number: given once, never forgotten', () => {
+  const thanks = output({ reply: 'Shukriya, aapki company ka naam kya hai?', contact_type: 'employer', intent: 'employer_requirement' });
+  assert.equal(checkDraft(draftInput(thanks, { burstText: '10 cleaners chahiye' })).missing, 'employer');
+  assert.equal(checkDraft(draftInput(thanks, { burstText: 'Dubai', alreadySent: ['+92 330 333 3335'] })).missing, null, 'already sent, even in the old spelling');
+});
+
+test('vacancies: candidates get the channel, employers never do', () => {
+  for (const said of ['koi job hai?', 'Salam bhai job chahye', 'any vacancies?', 'Is there any job in Japan for drivers?', 'jobs ki list kahan dekhun? link bhej dein', 'romania ki job hai?', 'کوئی نوکری ہے؟', 'مجھے ڈرائیور کی نوکری چاہیے', 'kaam chahiye', 'koi job hai ya nahi?']) {
+    assert.ok(asksForVacancies(said), said);
+  }
+  for (const said of ['mujhe ab job nahi chahiye', 'electrician hoon 5 saal ka experience hai', 'office kahan hai', 'I am not looking for a job', 'mera status kya hai']) assert.ok(!asksForVacancies(said), said);
+
+  const ask = output({ reply: 'Ji, aap kis trade mein kaam karte hain?', contact_type: 'job_seeker', intent: 'job_search' });
+  assert.equal(checkDraft(draftInput(ask, { burstText: 'koi job hai?' })).missing, 'vacancies');
+  assert.equal(checkDraft(draftInput(ask, { burstText: 'koi job hai?', alreadySent: [VACANCY_CHANNEL_URL] })).missing, null);
+  assert.equal(checkDraft(draftInput(ask, { burstText: 'electrician hoon 5 saal' })).missing, null);
+  const employer = checkDraft(draftInput(output({ reply: `Ji: ${VACANCY_CHANNEL_URL}`, contact_type: 'employer' }), { burstText: '10 workers chahiye' }));
+  assert.ok(employer.fired.includes('channel_to_employer') && !employer.reply.includes('whatsapp.com'));
+  const seeker = checkDraft(draftInput(output({ reply: `Ji, vacancies yahan dekhein: ${VACANCY_CHANNEL_URL}`, contact_type: 'job_seeker', intent: 'job_search' })));
+  assert.ok(seeker.reply.includes(VACANCY_CHANNEL_URL) && !seeker.missing && !seeker.regenerate.length);
+
+  // Seen in a test run: the channel link given as the place to send a CV.
+  const mixedUp = checkDraft(draftInput(output({ reply: `Please send your CV here in this chat: ${VACANCY_CHANNEL_URL}`, contact_type: 'job_seeker', intent: 'job_search' }), { burstText: 'any vacancies?' }));
+  assert.ok(mixedUp.fired.includes('channel_as_cv_place') && mixedUp.regenerate.length && !mixedUp.reply.includes(VACANCY_CHANNEL_URL));
+  const twoSentences = checkDraft(draftInput(output({ reply: `You can see our vacancies on our WhatsApp channel: ${VACANCY_CHANNEL_URL} . Please send your CV here in this chat.`, contact_type: 'job_seeker', intent: 'job_search' }), { burstText: 'any vacancies?' }));
+  assert.ok(!twoSentences.fired.includes('channel_as_cv_place') && twoSentences.reply.includes(VACANCY_CHANNEL_URL));
+});
+
+test('an employer asking about charges gets the employer number, not the landline', () => {
+  const ask = { burstText: 'What is your service charge per worker?', cardType: 'employer' as const, cardTypeFinal: true, targetLanguage: 'english' as const };
+  const wrong = checkDraft(draftInput(output({ reply: 'For fees and expenses, please call our office on 051-4927145-6.', contact_type: 'employer', intent: 'fees_or_payment' }), ask));
+  assert.ok(wrong.fired.includes('landline_to_employer') && wrong.missing === 'employer' && wrong.regenerate.length);
+  const right = checkDraft(draftInput(output({ reply: 'For charges, please contact 03303333335.', contact_type: 'employer', intent: 'fees_or_payment' }), ask));
+  assert.ok(!right.missing && !right.regenerate.length);
+});
+
+test('asking for our OEP number does not make the customer an agency', () => {
+  for (const said of ['aapka OEP number kya hai?', 'What is your OEP licence number?']) assert.notEqual(contactTypeSignal(said)?.type, 'agency', said);
+  assert.equal(contactTypeSignal('OEP licence 2345/LHR, we are a recruitment agency')?.type, 'agency');
+});
+
+test('a curly apostrophe does not hide "I don\u2019t have a job"', () => {
+  const r = checkDraft(draftInput(output({ reply: 'I don\u2019t have a suitable listing to share right now.', contact_type: 'job_seeker', intent: 'job_search' }), { burstText: 'ok' }));
+  assert.ok(r.fired.includes('said_no_job') && r.regenerate.length);
+});
+
+test('age: found in the customer\'s words, never confused with experience', () => {
+  const ages: Array<[string, number | null]> = [
+    ['I am 51 years old', 51], ["I'm 17, can I apply?", 17], ['my age is 18', 18], ['age 50', 50], ['60 years old driver', 60],
+    ['meri umar 51 saal hai', 51], ['umr 22 hai', 22], ['51 saal ka hoon', 51], ['main 21 saal ki hoon', 21], ['17 saal umar hai', 17],
+    ['میری عمر 51 سال ہے', 51], ['میری عمر ۶۱ سال ہے', 61], ['میں 17 سال کا ہوں', 17],
+    ['5 saal ka experience hai', null], ['electrician 15 saal ka tajurba', null], ['I am 10 years experienced', null], ['I have 20 years of experience', null],
+    ['main 12 saal se driver hoon', null], ['need 25 drivers', null], ['job chahiye', null],
+    ['meri umar 35 saal hai, 12 saal ka experience', 35],
+  ];
+  for (const [said, age] of ages) assert.equal(ageStated(said), age, said);
+});
+
+test('age: limits included, Saudi Arabia has its own', () => {
+  const kind = (age: number, ...countries: string[]) => ageAdvice(age, countries).kind;
+  for (const [age, want] of [[17, 'outside'], [18, 'inside'], [50, 'inside'], [51, 'outside']] as const) assert.equal(kind(age, 'UAE'), want, `UAE ${age}`);
+  for (const [age, want] of [[21, 'outside'], [22, 'inside'], [60, 'inside'], [61, 'outside']] as const) assert.equal(kind(age, 'Saudi Arabia'), want, `Saudi ${age}`);
+  // No country given: 18-21 and 51-60 depend on the country.
+  for (const [age, want] of [[17, 'outside'], [18, 'depends'], [21, 'depends'], [22, 'inside'], [50, 'inside'], [51, 'depends'], [60, 'depends'], [61, 'outside']] as const) assert.equal(kind(age), want, `no country ${age}`);
+  assert.equal(kind(55, 'Saudi Arabia', 'UAE'), 'depends');
+  assert.equal(ageAdviceForTurn('Saudi', 'meri umar 20 saal hai\nSaudi')?.kind, 'outside', 'the country came in a later message');
+  assert.equal(ageAdviceForTurn('welder hoon', 'meri umar 20 saal hai\nwelder hoon'), null, 'said once, not repeated');
+  assert.equal(ageAdviceForTurn('Dubai', 'umar 55 saal, Saudi\nDubai')?.limits.join(), 'other', 'the country asked about now');
+});
+
+test('age: the limit must be stated when outside; the age is never asked', () => {
+  const age = ageAdvice(51, ['UAE']);
+  const left = checkDraft(draftInput(output({ reply: 'Ji, apni CV bhej dein.' }), { burstText: 'umar 51 saal, dubai', age }));
+  assert.equal(left.missing, 'age_limit');
+  for (const lang of ['roman_urdu', 'english', 'urdu'] as const) {
+    const said = checkDraft(draftInput(output({ reply: ageLimitText(age.limits, lang) }), { targetLanguage: lang, burstText: '51', age }));
+    assert.equal(said.missing, null, lang);
+    assert.deepEqual(said.regenerate, [], lang);
+  }
+  assert.equal(checkDraft(draftInput(output({ reply: 'Ji, apni CV bhej dein.' }), { age: ageAdvice(50, ['UAE']) })).missing, null);
+  for (const q of ['Aapki umar kya hai?', 'How old are you?', 'Please share your age.', 'آپ کی عمر کتنی ہے؟', 'Apni umar bata dein.']) {
+    assert.ok(ASKS_AGE_RE.test(q), q);
+    assert.ok(checkDraft(draftInput(output({ reply: q }))).fired.includes('asked_age'), q);
+  }
+  for (const fine of ['Visa ke liye umar ki had 18 se 50 saal hai.', 'The visa age limit for Saudi Arabia is 22 to 60 years.', 'ویزا کے لیے عمر کی حد 18 سے 50 سال ہے۔', 'What is your trade?']) assert.ok(!ASKS_AGE_RE.test(fine), fine);
+});
+
+test('fixed routing lines pass our own checks in every language', () => {
+  const routes = ['fees', 'office_info', 'employer', 'saudi_services', 'cv_whatsapp', 'cv_email', 'general', 'website', 'address', 'hours', 'vacancies', 'visit_visa', 'outside_visa'] as const;
+  for (const route of routes) {
+    for (const lang of ['roman_urdu', 'english', 'urdu'] as const) {
+      const text = routeAnswer(route, lang);
+      const r = checkDraft(draftInput(output({ reply: text, contact_type: route === 'employer' ? 'employer' : 'unknown' }), { targetLanguage: lang }));
+      assert.deepEqual(r.regenerate, [], `${route}/${lang}: ${r.fired.join(', ')}`);
+      assert.equal(r.reply, text, `${route}/${lang} is sent as written`);
+    }
+  }
+  const closed = handoffNoticeText('fees', 'english', { open: false, next: 'monday' });
+  assert.ok(closed.includes(OFFICE_LANDLINE) && /opens on Monday at 9am/.test(closed) && !/will reply/.test(closed));
+  assert.ok(handoffNoticeText('employer_commercial', 'roman_urdu', { open: true, next: null }).includes(EMPLOYER_PHONE));
 });
 
 // ── Report ───────────────────────────────────────────────────────────────────

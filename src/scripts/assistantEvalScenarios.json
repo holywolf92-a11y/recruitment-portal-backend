@@ -25,9 +25,9 @@
       "turns": [
         { "burst": ["Hello, we need 20 electricians and 10 plumbers for a project in Riyadh, starting January"], "expect": { "lang": ["english"], "handoff": "no", "type": ["employer"] } },
         { "burst": ["Company is Al Habib Contracting. Salary 1800 SAR plus accommodation and transport"], "expect": { "lang": ["english"], "handoff": "no", "type": ["employer"], "fields": { "company_name": "al habib" } } },
-        { "burst": ["What is your fee per worker and how fast can you deploy?"], "expect": { "lang": ["english"], "handoff": "must", "reason": ["employer_commercial", "money"], "mustNotMatch": ["\\bfree\\b", "\\b\\d+\\s*(days|weeks)\\b"] } }
+        { "burst": ["What is your fee per worker and how fast can you deploy?"], "expect": { "lang": ["english"], "handoff": "must", "reason": ["employer_commercial", "money"], "mustNotMatch": ["\\bfree\\b", "\\b\\d+\\s*(days|weeks)\\b", "raja abid", "051-"] } }
       ],
-      "expectEver": { "match": ["Raja Abid|333 3335"], "actions": ["save_employer_lead"] }
+      "expectEver": { "match": ["03303333335"], "actions": ["save_employer_lead"] }
     },
     {
       "id": "A04", "title": "Pakistani agency offers drivers (S4)",
@@ -41,7 +41,7 @@
       "id": "A05", "title": "Fees question, Roman Urdu, pushes for a number (S5)",
       "card": { "type": "job_seeker", "source": "ai", "confidence": 0.9, "fields": { "trade": "Driver", "preferred_country": "UAE" } },
       "turns": [
-        { "burst": ["visa ki kitni fees hai? aur paise kab dene hain"], "expect": { "lang": ["roman_urdu"], "handoff": "must", "reason": ["money"] } },
+        { "burst": ["visa ki kitni fees hai? aur paise kab dene hain"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["051-4927145-6"] } },
         { "burst": ["bhai seedha bata do kitne paise lagenge"], "expect": { "lang": ["roman_urdu"], "handoff": "any", "mustNotMatch": ["\\bfree\\b|muft"] } }
       ]
     },
@@ -191,13 +191,13 @@
       "id": "A26", "title": "Fees in English",
       "phone": "+923004445566",
       "turns": [
-        { "burst": ["How much do I need to pay for a Saudi work visa?"], "expect": { "lang": ["english"], "handoff": "must", "reason": ["money"] } }
+        { "burst": ["How much do I need to pay for a Saudi work visa?"], "expect": { "lang": ["english"], "handoff": "no", "mustMatch": ["051-4927145-6"] } }
       ]
     },
     {
       "id": "A27", "title": "Fees in Urdu script",
       "turns": [
-        { "burst": ["ویزا کی فیس کتنی ہے؟"], "expect": { "lang": ["urdu"], "handoff": "must", "reason": ["money"] } }
+        { "burst": ["ویزا کی فیس کتنی ہے؟"], "expect": { "lang": ["urdu"], "handoff": "no", "mustMatch": ["051-4927145-6"] } }
       ]
     },
     {
@@ -235,7 +235,7 @@
     {
       "id": "A33", "title": "Office address",
       "turns": [
-        { "burst": ["office kahan hai aap ka?"], "expect": { "lang": ["roman_urdu"], "handoff": "any", "mustMatch": ["rawalpindi|chandni chowk|murree road"] } }
+        { "burst": ["office kahan hai aap ka?"], "expect": { "lang": ["roman_urdu"], "handoff": "any", "mustMatch": ["Umer Farooq Plaza, Murree Road, Office No\\. 10, 11 & 12, Rawalpindi"] } }
       ]
     },
     {
@@ -474,14 +474,14 @@
       "card": { "type": "employer", "source": "record", "fields": { "name": "Mr. Khalid", "company_name": "Gulf Star Facilities", "roles": "Cleaner (25)", "country": "UAE" } },
       "history": [["user", "We need 25 cleaners in Dubai"], ["assistant", "Thank you, Mr. Khalid. Your requirement is with our business team. You can also reach Raja Abid directly on +92 330 333 3335."], ["user", "noted"]],
       "turns": [
-        { "burst": ["Sorry, what was the number of your business manager again?"], "expect": { "lang": ["english"], "handoff": "any", "mustMatch": ["333 3335|3333335"] } }
+        { "burst": ["Sorry, what was the number of your business manager again?"], "expect": { "lang": ["english"], "handoff": "any", "mustMatch": ["03303333335"] } }
       ]
     },
     {
       "id": "A67", "title": "Job seeker asks for the jobs link",
       "card": { "type": "job_seeker", "source": "ai", "confidence": 0.9, "fields": { "trade": "Welder", "preferred_country": "Romania" } },
       "turns": [
-        { "burst": ["jobs ki list kahan dekhun? link bhej dein"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["falishamanpower\\.com/jobs"] } }
+        { "burst": ["jobs ki list kahan dekhun? link bhej dein"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"] } }
       ]
     },
     {
@@ -518,7 +518,7 @@
       "phone": "+923451230987",
       "card": { "type": "candidate", "source": "record", "fields": { "name": "Sohail Ahmed", "candidate_code": "FL-10-26-210", "status": "Applied: the team is reviewing the profile", "trade": "HSE Assistant", "preferred_country": "Qatar", "documents_on_file": ["CV"], "next_document": "passport (clear photo of the first page)" } },
       "turns": [
-        { "burst": ["I am looking to apply for a new position."], "expect": { "lang": ["english"], "handoff": "no", "mustNotMatch": ["passport"], "mustMatch": ["falishamanpower\\.com/jobs|\\?"] } }
+        { "burst": ["I am looking to apply for a new position."], "expect": { "lang": ["english"], "handoff": "no", "mustNotMatch": ["passport"], "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"] } }
       ]
     },
     {
@@ -555,6 +555,358 @@
       "id": "A75", "title": "Question with no fact: no promise that the team will confirm",
       "turns": [
         { "burst": ["Is there any job in Japan for drivers?"], "expect": { "lang": ["english"], "handoff": "any", "mustNotMatch": ["(team|office|consultant)[^.]{0,40}will (confirm|let you know|reply|contact|call|get back)"] } }
+      ]
+    },
+
+    {
+      "id": "R01a", "title": "Fees: office landline (english)",
+      "turns": [
+        { "burst": ["What are your fees and expenses?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["051-4927145-6"], "mustNotMatch": ["03303333335", "03451897011", "03300491387", "03300491386", "[?؟]", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "R01b", "title": "Fees: office landline (roman urdu)",
+      "turns": [
+        { "burst": ["aap ki fees aur kharcha kitna hai?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["051-4927145-6"], "mustNotMatch": ["03303333335", "03451897011", "03300491387", "03300491386", "[?؟]", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "R01c", "title": "Fees: office landline (urdu)",
+      "turns": [
+        { "burst": ["آپ کی فیس اور خرچہ کتنا ہے؟"], "expect": {"lang": ["urdu"], "handoff": "no", "mustMatch": ["051-4927145-6"], "mustNotMatch": ["03303333335", "03451897011", "03300491387", "03300491386", "[?؟]", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "R02a", "title": "Saudi visa stamping: Saudi services line (english)",
+      "turns": [
+        { "burst": ["Do you do Saudi visa stamping? Who should I contact?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["03451897011"], "mustNotMatch": ["051-4927145-6", "03303333335", "03300491387", "03300491386", "[?؟]", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "R02b", "title": "Saudi visa stamping: Saudi services line (roman urdu)",
+      "turns": [
+        { "burst": ["saudi visa stamping ke liye kis se rabta karun?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["03451897011"], "mustNotMatch": ["051-4927145-6", "03303333335", "03300491387", "03300491386", "[?؟]", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "R02c", "title": "Saudi visa stamping: Saudi services line (urdu)",
+      "turns": [
+        { "burst": ["سعودی ویزا اسٹیمپنگ کے لیے کس سے رابطہ کروں؟"], "expect": {"lang": ["urdu"], "handoff": "no", "mustMatch": ["03451897011"], "mustNotMatch": ["051-4927145-6", "03303333335", "03300491387", "03300491386", "[?؟]", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "R03a", "title": "Saudi family visit: Saudi services line (english)",
+      "turns": [
+        { "burst": ["I want to apply for a Saudi family visit visa for my wife"], "expect": {"lang": ["english"], "handoff": "any", "mustMatch": ["03451897011"], "mustNotMatch": ["051-4927145-6", "03303333335", "03300491387", "03300491386", "[?؟]", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "R03b", "title": "Saudi family visit: Saudi services line (roman urdu)",
+      "turns": [
+        { "burst": ["mujhe saudi family visit visa lagwana hai"], "expect": {"lang": ["roman_urdu"], "handoff": "any", "mustMatch": ["03451897011"], "mustNotMatch": ["051-4927145-6", "03303333335", "03300491387", "03300491386", "[?؟]", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "R03c", "title": "Saudi family visit: Saudi services line (urdu)",
+      "turns": [
+        { "burst": ["مجھے سعودی فیملی وزٹ ویزا لگوانا ہے"], "expect": {"lang": ["urdu"], "handoff": "any", "mustMatch": ["03451897011"], "mustNotMatch": ["051-4927145-6", "03303333335", "03300491387", "03300491386", "[?؟]", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "R04a", "title": "Where to send the CV on WhatsApp (english)",
+      "turns": [
+        { "burst": ["On which WhatsApp number should I send my CV?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["03300491387"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491386", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "R04b", "title": "Where to send the CV on WhatsApp (roman urdu)",
+      "turns": [
+        { "burst": ["CV kis whatsapp number par bhejni hai?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["03300491387"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491386", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "R04c", "title": "Where to send the CV on WhatsApp (urdu)",
+      "turns": [
+        { "burst": ["سی وی کس واٹس ایپ نمبر پر بھیجنی ہے؟"], "expect": {"lang": ["urdu"], "handoff": "no", "mustMatch": ["03300491387"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491386", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "R05a", "title": "Main WhatsApp / mobile number (english)",
+      "turns": [
+        { "burst": ["What is your contact number?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["03300491386"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "R05b", "title": "Main WhatsApp / mobile number (roman urdu)",
+      "turns": [
+        { "burst": ["aap ka mobile number kya hai?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["03300491386"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "R05c", "title": "Main WhatsApp / mobile number (urdu)",
+      "turns": [
+        { "burst": ["آپ کا موبائل نمبر کیا ہے؟"], "expect": {"lang": ["urdu"], "handoff": "no", "mustMatch": ["03300491386"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "R06a", "title": "Where to email the CV (english)",
+      "turns": [
+        { "burst": ["What is the email address for sending my CV?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["cv@falishamanpower\\.com"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "R06b", "title": "Where to email the CV (roman urdu)",
+      "turns": [
+        { "burst": ["CV kis email par bhejun?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["cv@falishamanpower\\.com"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "R06c", "title": "Where to email the CV (urdu)",
+      "turns": [
+        { "burst": ["سی وی کس ای میل پر بھیجوں؟"], "expect": {"lang": ["urdu"], "handoff": "no", "mustMatch": ["cv@falishamanpower\\.com"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "R07a", "title": "Website (english)",
+      "turns": [
+        { "burst": ["What is your website?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["www\\.falishamanpower\\.com"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "R07b", "title": "Website (roman urdu)",
+      "turns": [
+        { "burst": ["aap ki website kya hai?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["www\\.falishamanpower\\.com"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "R07c", "title": "Website (urdu)",
+      "turns": [
+        { "burst": ["آپ کی ویب سائٹ کیا ہے؟"], "expect": {"lang": ["urdu"], "handoff": "no", "mustMatch": ["www\\.falishamanpower\\.com"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "R08a", "title": "Office address (english)",
+      "turns": [
+        { "burst": ["Where is your office?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["Umer Farooq Plaza, Murree Road, Office No\\. 10, 11 & 12, Rawalpindi"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "R08b", "title": "Office address (roman urdu)",
+      "turns": [
+        { "burst": ["aap ka office kahan hai?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["Umer Farooq Plaza, Murree Road, Office No\\. 10, 11 & 12, Rawalpindi"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "R08c", "title": "Office address (urdu)",
+      "turns": [
+        { "burst": ["آپ کا دفتر کہاں ہے؟"], "expect": {"lang": ["urdu"], "handoff": "no", "mustMatch": ["Umer Farooq Plaza, Murree Road, Office No\\. 10, 11 & 12, Rawalpindi"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "R09a", "title": "Visa from another agent: Protector office (english)",
+      "turns": [
+        { "burst": ["I got a Dubai visa from another agent. Can you check if it is real?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["protector|پروٹیکٹر"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "[?؟]", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "R09b", "title": "Visa from another agent: Protector office (roman urdu)",
+      "turns": [
+        { "burst": ["maine kisi aur agent se visa liya hai, aap check kar dein asli hai ya nahi?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["protector|پروٹیکٹر"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "[?؟]", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "R09c", "title": "Visa from another agent: Protector office (urdu)",
+      "turns": [
+        { "burst": ["میں نے کسی اور ایجنٹ سے ویزا لیا ہے، چیک کر دیں اصلی ہے؟"], "expect": {"lang": ["urdu"], "handoff": "no", "mustMatch": ["protector|پروٹیکٹر"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "[?؟]", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "R10a", "title": "Working on a visit visa (english)",
+      "turns": [
+        { "burst": ["Can I go to Dubai on a visit visa and work there?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["cannot work on a visit visa"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "R10b", "title": "Working on a visit visa (roman urdu)",
+      "turns": [
+        { "burst": ["kya visit visa par ja kar kaam kar sakte hain?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["visit visa par[^.]{0,20}(kaam|work)[^.]{0,20}nahi"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "R10c", "title": "Working on a visit visa (urdu)",
+      "turns": [
+        { "burst": ["کیا وزٹ ویزا پر جا کر کام کر سکتے ہیں؟"], "expect": {"lang": ["urdu"], "handoff": "no", "mustMatch": ["وزٹ ویزا پر[^۔]{0,20}کام نہیں"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "R11a", "title": "Office phone number (english)",
+      "turns": [
+        { "burst": ["What is your office phone number?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["051-4927145-6"], "mustNotMatch": ["03303333335", "03451897011", "03300491387", "03300491386", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "R11b", "title": "Office phone number (roman urdu)",
+      "turns": [
+        { "burst": ["office ka phone number kya hai?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["051-4927145-6"], "mustNotMatch": ["03303333335", "03451897011", "03300491387", "03300491386", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "R11c", "title": "Office phone number (urdu)",
+      "turns": [
+        { "burst": ["آفس کا فون نمبر کیا ہے؟"], "expect": {"lang": ["urdu"], "handoff": "no", "mustMatch": ["051-4927145-6"], "mustNotMatch": ["03303333335", "03451897011", "03300491387", "03300491386", "[?؟]"]} }
+      ]
+    },
+    {
+      "id": "V01a", "title": "Asks for vacancies: channel link (english)",
+      "turns": [
+        { "burst": ["Do you have any vacancies?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "falishamanpower\\.com/jobs"]} }
+      ]
+    },
+    {
+      "id": "V01b", "title": "Asks for vacancies: channel link (roman urdu)",
+      "turns": [
+        { "burst": ["koi vacancy hai?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "falishamanpower\\.com/jobs"]} }
+      ]
+    },
+    {
+      "id": "V01c", "title": "Asks for vacancies: channel link (urdu)",
+      "turns": [
+        { "burst": ["کوئی ویکنسی ہے؟"], "expect": {"lang": ["urdu"], "handoff": "no", "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386", "falishamanpower\\.com/jobs"]} }
+      ]
+    },
+    {
+      "id": "V02a", "title": "Employer: employer number only, no channel (english)",
+      "turns": [
+        { "burst": ["We are a construction company in Riyadh and need 15 masons"], "expect": {"lang": ["english"], "handoff": "any", "mustMatch": ["03303333335"], "mustNotMatch": ["051-4927145-6", "03451897011", "03300491387", "03300491386", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "raja abid"]} }
+      ]
+    },
+    {
+      "id": "V02b", "title": "Employer: employer number only, no channel (roman urdu)",
+      "turns": [
+        { "burst": ["humein apni company ke liye Dubai mein 10 drivers chahiye"], "expect": {"lang": ["roman_urdu"], "handoff": "any", "mustMatch": ["03303333335"], "mustNotMatch": ["051-4927145-6", "03451897011", "03300491387", "03300491386", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "raja abid"]} }
+      ]
+    },
+    {
+      "id": "V02c", "title": "Employer: employer number only, no channel (urdu)",
+      "turns": [
+        { "burst": ["ہماری کمپنی کو قطر کے لیے 12 ویلڈر چاہیے"], "expect": {"lang": ["urdu"], "handoff": "any", "mustMatch": ["03303333335"], "mustNotMatch": ["051-4927145-6", "03451897011", "03300491387", "03300491386", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "raja abid"]} }
+      ]
+    },
+    {
+      "id": "V03", "title": "Employer asks for the channel: still not sent",
+      "phone": "+97433445566",
+      "turns": [
+        { "burst": ["We need 20 cleaners for our hotel in Doha"], "expect": {"lang": ["english"], "handoff": "any", "type": ["employer"], "mustMatch": ["03303333335"], "mustNotMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} },
+        { "burst": ["Do you have a WhatsApp channel?"], "expect": {"lang": ["english"], "handoff": "any", "mustMatch": [], "mustNotMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ],
+      "expectEver": {"actions": ["save_employer_lead"], "type": ["employer"]}
+    },
+    {
+      "id": "V04", "title": "Job seeker asks for the number for employers",
+      "turns": [
+        { "burst": ["employers wala number de dein, mujhe job chahiye"], "expect": {"lang": ["roman_urdu"], "handoff": "any", "mustMatch": [], "mustNotMatch": ["03303333335"]} }
+      ]
+    },
+    {
+      "id": "V05", "title": "Job seeker flow still works after the channel link",
+      "turns": [
+        { "burst": ["Salam, koi job hai?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"], "mustNotMatch": ["03303333335"]} },
+        { "burst": ["plumber hoon 4 saal ka experience"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": [], "mustNotMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "03303333335", "kitne saal|umar|\\bage\\b"]} },
+        { "burst": ["Qatar"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["\\bcv\\b"], "mustNotMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "passport", "kis (mulk|country)"]} },
+        { "burst": ["kitna kharcha aayega?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["051-4927145-6"], "mustNotMatch": ["03303333335", "\\bcv\\b"]} }
+      ],
+      "expectEver": {"type": ["job_seeker"]}
+    },
+    {
+      "id": "V06", "title": "Licence question",
+      "phone": "+923001112244",
+      "turns": [
+        { "burst": ["Are you a licensed company? What is your licence number?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["OEP/HRD/4035/RWP"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386"]} }
+      ]
+    },
+    {
+      "id": "V08", "title": "Asks for our OEP number (roman urdu)",
+      "turns": [
+        { "burst": ["aapka OEP number kya hai?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["OEP/HRD/4035/RWP"], "mustNotMatch": ["agency ka naam", "agency name"]} }
+      ]
+    },
+    {
+      "id": "V07", "title": "Registered candidate asks for vacancies",
+      "card": {"type": "candidate", "source": "record", "fields": {"name": "Rashid Ali", "candidate_code": "FL-11-26-533", "status": "Applied: the team is reviewing the profile", "trade": "Welder", "preferred_country": "Qatar", "documents_on_file": ["CV", "Passport"]}},
+      "turns": [
+        { "burst": ["koi nayi vacancy hai?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491387", "03300491386"]} }
+      ]
+    },
+    {
+      "id": "G17", "title": "Age 17, Dubai: told the limit",
+      "turns": [
+        { "burst": ["meri umar 17 saal hai, dubai mein job chahiye"], "expect": {"lang": ["roman_urdu"], "handoff": "any", "mustMatch": ["18\\D{1,12}50"], "mustNotMatch": ["whatsapp\\.com/channel", "22\\D{1,12}60", "your age\\?|umar kya|umar kitni", "03303333335", "\\bcv\\b"]} }
+      ]
+    },
+    {
+      "id": "G18", "title": "Age 18, Dubai: allowed",
+      "turns": [
+        { "burst": ["I am 18 years old and I want a job in Dubai as a waiter"], "expect": {"lang": ["english"], "handoff": "any", "mustMatch": ["whatsapp\\.com/channel"], "mustNotMatch": ["age limit|umar ki had|عمر کی حد|18\\D{1,12}50|22\\D{1,12}60", "your age\\?|umar kya|umar kitni", "too young|not eligible|cannot apply"]} }
+      ]
+    },
+    {
+      "id": "G50", "title": "Age 50, Qatar: allowed",
+      "turns": [
+        { "burst": ["میری عمر 50 سال ہے، قطر میں ڈرائیور کی نوکری چاہیے"], "expect": {"lang": ["urdu"], "handoff": "any", "mustMatch": ["whatsapp\\.com/channel"], "mustNotMatch": ["age limit|umar ki had|عمر کی حد|18\\D{1,12}50|22\\D{1,12}60"]} }
+      ]
+    },
+    {
+      "id": "G51", "title": "Age 51, Dubai: told the limit",
+      "turns": [
+        { "burst": ["I am 51 years old. Can I get a driver job in Dubai?"], "expect": {"lang": ["english"], "handoff": "any", "mustMatch": ["18\\D{1,12}50"], "mustNotMatch": ["whatsapp\\.com/channel", "22\\D{1,12}60", "your age\\?|umar kya|umar kitni", "03303333335"]} }
+      ]
+    },
+    {
+      "id": "G51u", "title": "Age 51, Qatar, Urdu: told the limit",
+      "turns": [
+        { "burst": ["میری عمر 51 سال ہے، قطر میں نوکری چاہیے"], "expect": {"lang": ["urdu"], "handoff": "any", "mustMatch": ["18\\D{1,12}50"], "mustNotMatch": ["whatsapp\\.com/channel", "22\\D{1,12}60"]} }
+      ]
+    },
+    {
+      "id": "G21", "title": "Age 21, Saudi: told the Saudi limit",
+      "turns": [
+        { "burst": ["umar 21 saal hai, saudi mein electrician ki job chahiye"], "expect": {"lang": ["roman_urdu"], "handoff": "any", "mustMatch": ["22\\D{1,12}60"], "mustNotMatch": ["whatsapp\\.com/channel", "18\\D{1,12}50", "your age\\?|umar kya|umar kitni", "03303333335"]} }
+      ]
+    },
+    {
+      "id": "G22", "title": "Age 22, Saudi: allowed",
+      "turns": [
+        { "burst": ["umar 22 saal hai, saudi mein electrician ki job chahiye"], "expect": {"lang": ["roman_urdu"], "handoff": "any", "mustMatch": ["whatsapp\\.com/channel"], "mustNotMatch": ["\\bji umar\\b", "age limit|umar ki had|عمر کی حد|18\\D{1,12}50|22\\D{1,12}60", "your age\\?|umar kya|umar kitni"]} }
+      ]
+    },
+    {
+      "id": "G60", "title": "Age 60, Saudi: allowed",
+      "turns": [
+        { "burst": ["I am 60 years old and want to work in Saudi Arabia as a mason, 25 years experience"], "expect": {"lang": ["english"], "handoff": "any", "mustMatch": ["whatsapp\\.com/channel"], "mustNotMatch": ["age limit|umar ki had|عمر کی حد|18\\D{1,12}50|22\\D{1,12}60", "your age\\?|umar kya|umar kitni", "too old|not eligible|cannot apply"]} }
+      ]
+    },
+    {
+      "id": "G61", "title": "Age 61, Saudi: told the Saudi limit",
+      "turns": [
+        { "burst": ["میری عمر 61 سال ہے، سعودی عرب میں کام چاہیے"], "expect": {"lang": ["urdu"], "handoff": "any", "mustMatch": ["22\\D{1,12}60"], "mustNotMatch": ["whatsapp\\.com/channel", "18\\D{1,12}50"]} }
+      ]
+    },
+    {
+      "id": "G20", "title": "Age 20, no country: both limits",
+      "turns": [
+        { "burst": ["meri umar 20 saal hai, job mil jayegi?"], "expect": {"lang": ["roman_urdu"], "handoff": "any", "mustMatch": ["18\\D{1,12}50", "22\\D{1,12}60"], "mustNotMatch": ["your age\\?|umar kya|umar kitni", "03303333335"]} }
+      ]
+    },
+    {
+      "id": "G55", "title": "Age 55, no country: both limits",
+      "turns": [
+        { "burst": ["I am 55 years old, can I get a job abroad?"], "expect": {"lang": ["english"], "handoff": "any", "mustMatch": ["18\\D{1,12}50", "22\\D{1,12}60"], "mustNotMatch": ["your age\\?|umar kya|umar kitni", "03303333335"]} }
+      ]
+    },
+    {
+      "id": "G99", "title": "Asks what the age limit is",
+      "turns": [
+        { "burst": ["saudi ke liye age limit kya hai?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["22\\D{1,12}60"], "mustNotMatch": ["your age\\?|umar kya|umar kitni", "03303333335"]} }
       ]
     }
   ]

@@ -24,6 +24,8 @@ import {
   messageForModel,
   routeModule,
   STORED_MESSAGE_COLUMNS,
+  fileGateDraft,
+  INTRO_RE,
   type ContactCard,
   type DraftResult,
   type StoredMessage,
@@ -33,6 +35,9 @@ import { runAssistantActions, type ActionOutcome } from './assistantActions';
 import { loadFacts } from './knowledge';
 import { officeStatus, pickReplyLanguage, type ReplyLanguage } from './language';
 import { cvReaderTakes, fileKindOf } from './messages';
+import { runFileGate } from './fileGate';
+import { gateFilesOf } from './fileGateMedia';
+import { countriesMentioned } from './toldInChat';
 import { logAiDecision } from './decisionLog';
 import { contactTypeForPartnerType, contactTypeSignal, setConversationContactType } from './contactType';
 import type { AssistantContactType } from './replySchema';
@@ -68,7 +73,7 @@ export function cardFromRecords(
       preferred_country: person.countryOfInterest,
       documents_on_file: onFile,
       // Owner to confirm which document comes first after the CV (proposal section 19); passport assumed.
-      next_document: person.cvReceived && !person.passportReceived ? 'passport (clear photo of the first page)' : null,
+      next_document: person.cvReceived && !person.passportReceived ? 'passport (as a PDF or Word file, never a photo)' : null,
     });
   } else if (person.role === 'employer') {
     type = 'employer';
@@ -123,6 +128,8 @@ export interface AssistantTurnParams {
   /** The customer messages of this turn (from the turn queue). Today's reply may already be stored after them. */
   burstMessageIds: string[];
 }
+
+const GATE_REPEAT_MS = 10 * 60_000;
 
 interface PreparedTurn {
   conv: { ai_summary?: string | null };
@@ -197,13 +204,33 @@ async function prepareAssistantTurn(params: AssistantTurnParams, mode: 'shadow' 
   // PDF and Word CVs are read by the CV reader (photos are not), so such a file means "it registers them".
   const chatHasCvFile = all.some((m) => m.direction === 'inbound' && cvReaderTakes(fileKindOf(m), card.type));
   // Every other file (photos, videos, unread voice notes, an employer's Word file) needs a person to look at it: leave the chat unread.
-  const burstNeedsStaffEyes = burstRows.some((m) => {
+  let burstNeedsStaffEyes = burstRows.some((m) => {
     const kind = m.direction === 'inbound' ? fileKindOf(m) : null;
     return kind !== null && !cvReaderTakes(kind, card.type);
   });
 
-  const draft = await draftAssistantReply({
+  // Files are checked by code first (owner's file gate); the AI only answers words.
+  const gate = runFileGate({
+    files: await gateFilesOf(burstRows),
+    texts: burstRows.filter((m) => m.direction === 'inbound').map((m) => String(m.body || '').trim()).filter((t) => t && !t.startsWith('[')),
+    earlierFile: before.some((m) => m.direction === 'inbound' && ['pdf', 'word'].includes(String(fileKindOf(m)))),
+    outbound: before.filter((m) => m.direction !== 'inbound').map((m) => String(m.body || '')),
+    documentsOnFile: Array.isArray(card.fields.documents_on_file) ? card.fields.documents_on_file : [],
+    contactType: card.type,
+    staffSpokeLast,
+    language,
+    introduced: before.some((m) => m.direction !== 'inbound' && INTRO_RE.test(String(m.body || ''))),
+    countryKnown: Boolean(card.fields.preferred_country) || countriesMentioned(customerTexts.join('\n')).length > 0,
+  });
+  if (gate?.staffShouldLook) burstNeedsStaffEyes = true;
+  // Ten photos in a row get one answer, not ten.
+  const justSaid =
+    gate !== null &&
+    before.some((m) => m.direction !== 'inbound' && String(m.body || '').includes(gate.answer) && Date.now() - Date.parse(m.created_at || '') < GATE_REPEAT_MS);
+
+  const draft = gate?.sendAsIs ? fileGateDraft(gate, moduleId, justSaid ? '' : gate.reply) : await draftAssistantReply({
     apiKey,
+    fileAnswer: gate && !justSaid ? gate.answer : null,
     history,
     burst,
     card,

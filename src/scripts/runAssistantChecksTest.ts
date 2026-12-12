@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import {
   ASKED_BOT_RE,
   NO_JOB_RE,
+  workerInTrouble,
   SELF_AI_RE,
   TEAM_WILL_TALK_RE,
   checkActions,
@@ -24,6 +25,8 @@ import { alreadySentIn, buildContextBlock, messageForModel, routeModule, type Co
 import { cardFromRecords } from '../services/whatsappAssistant/assistantTurn';
 import { assistantMode } from '../services/whatsappAssistant/assistantMode';
 import { actionHelpers } from '../services/whatsappAssistant/assistantActions';
+import zlib from 'node:zlib';
+import { acceptsWithoutFile, asksForCvFile, gateText, inspectFile, onlyAboutTheFile, pdfPageCount, realFileType, runFileGate, type GateFile, type GateInput } from '../services/whatsappAssistant/fileGate';
 import { cvReaderTakes, fileAckText, fileKindOf, handoffNoticeText, officeOpensNote, passedOnNoticeText } from '../services/whatsappAssistant/messages';
 import { BUILT_IN_FACTS, factsForMode, factsText } from '../services/whatsappAssistant/knowledge';
 import { contactTypeSignal } from '../services/whatsappAssistant/contactType';
@@ -446,10 +449,13 @@ test('never say there is no job (owner, 7 Dec)', () => {
     'We have no jobs available in Russia at the moment.',
     'Abhi koi job nahi hai Russia ke liye.',
     'Maazrat, jobs abhi available nahi hain.',
+    'Qatar ke liye plumber ki koi matching vacancy abhi listed nahi hai.',
+    'Filhal koi munasib job nahi hai.',
   ]) assert.ok(NO_JOB_RE.test(said), said);
   for (const fine of [
     "Noted: bike rider (5 years) and telemarketing (3 years), Russia. We'll update you when a suitable job comes up. Please send your CV here.",
     'No job is guaranteed, but your profile is saved.',
+    'Aapki profile abhi kisi job se match nahi hui.',
     'Koi job guarantee nahi hoti, lekin aapki details note ho gayi hain.',
     "If you don't have a CV, that's fine.",
     'No problem, aap CV baad mein bhej dein.',
@@ -584,6 +590,134 @@ test('a Word CV is handled like a PDF: never "send it as a PDF"', () => {
   // An employer's demand letter is not a CV: staff must still see it. PDFs stay as they were.
   for (const type of ['employer', 'agency', 'partner', 'other']) assert.ok(!cvReaderTakes('word', type) && cvReaderTakes('pdf', type), type);
   for (const kind of ['image', 'audio', 'video', 'other', null] as const) assert.ok(!cvReaderTakes(kind, 'candidate'), String(kind));
+});
+
+// ── File gate (owner's flow, 12 Dec 2026) ────────────────────────────────────
+
+const pdfOf = (pages: number) =>
+  Buffer.from(`%PDF-1.4\n1 0 obj <</Type /Pages /Count ${pages} /Kids []>> endobj\n${Array.from({ length: pages }, (_, i) => `${i + 2} 0 obj <</Type /Page /Parent 1 0 R>> endobj`).join('\n')}\n%%EOF`, 'latin1');
+
+test('file gate: looks inside the file, not at its name', () => {
+  assert.equal(realFileType(pdfOf(1)), 'pdf');
+  assert.equal(realFileType(Buffer.from('{\\rtf1 hello')), 'word');
+  assert.equal(realFileType(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1])), 'word');
+  assert.equal(realFileType(Buffer.from('PK\x03\x04....word/document.xml', 'latin1')), 'word');
+  assert.equal(realFileType(Buffer.from('PK\x03\x04....xl/workbook.xml', 'latin1')), null);
+  assert.equal(realFileType(Buffer.from([0xff, 0xd8, 0xff, 0xe0])), null);
+
+  assert.deepEqual(inspectFile('pdf', pdfOf(3)), { kind: 'pdf', opens: true, pages: 3 });
+  assert.equal(inspectFile('pdf', Buffer.from([0xff, 0xd8, 0xff, 0xe0])).opens, false, 'a photo called cv.pdf');
+  assert.equal(inspectFile('word', pdfOf(1)).opens, true, 'a PDF called cv.doc is read');
+  assert.equal(inspectFile('pdf', null).opens, true, 'not downloaded: go by the name');
+  assert.equal(inspectFile('image', null).opens, false);
+
+  assert.equal(pdfPageCount(pdfOf(1)), 1);
+  // New PDFs keep the page list in a compressed stream.
+  const packed = zlib.deflateSync(Buffer.from('1 0 2 40 <</Type /Pages /Count 2 /Kids [3 0 R 4 0 R]>> <</Type /Page>> <</Type /Page>>'));
+  const modern = Buffer.concat([Buffer.from(`%PDF-1.5\n5 0 obj <</Type /ObjStm /N 3 /Length ${packed.length} /Filter /FlateDecode>>\nstream\n`, 'latin1'), packed, Buffer.from('\nendstream endobj', 'latin1')]);
+  assert.equal(pdfPageCount(modern), 2);
+  // Edited and saved again: the old page is still in the file.
+  assert.equal(pdfPageCount(Buffer.concat([pdfOf(1), pdfOf(1)])), 1);
+  assert.equal(pdfPageCount(Buffer.from('%PDF-1.7 encrypted')), null);
+});
+
+const gateInput = (files: GateFile[], extra: Partial<GateInput> = {}): GateInput => ({
+  files, texts: [], earlierFile: false, outbound: [], documentsOnFile: [], contactType: null, staffSpokeLast: false,
+  language: 'roman_urdu', introduced: true, countryKnown: true, ...extra,
+});
+const PDF1: GateFile = { kind: 'pdf', opens: true, pages: 1 };
+const PDF3: GateFile = { kind: 'pdf', opens: true, pages: 3 };
+const WORD: GateFile = { kind: 'word', opens: true, pages: null };
+const PHOTO: GateFile = { kind: 'image', opens: false, pages: null };
+const VOICE: GateFile = { kind: 'audio', opens: false, pages: null };
+
+test('file gate: every path of the flow', () => {
+  const t = (files: GateFile[], extra: Partial<GateInput> = {}) => runFileGate(gateInput(files, extra))?.template ?? null;
+  assert.equal(t([]), null, 'text only');
+  assert.equal(t([PHOTO]), 'T_REJECT_IMAGE');
+  assert.equal(t([VOICE]), 'T_VOICE_NOTE');
+  assert.equal(t([{ kind: 'other', opens: false, pages: null }]), 'T_REJECT_FORMAT');
+  assert.equal(t([{ kind: 'pdf', opens: false, pages: null }]), 'T_REJECT_FORMAT');
+  assert.equal(t([PDF1]), 'T_CHECK_PASSPORT');
+  assert.equal(t([WORD]), 'T_CHECK_PASSPORT', 'Word is accepted; its pages are unknown');
+  assert.equal(t([PDF3]), 'T_FILE_RECEIVED');
+  assert.equal(t([{ ...WORD, pages: 2 }]), 'T_FILE_RECEIVED');
+  assert.equal(t([PDF1], { earlierFile: true }), 'T_COMBINE_ONE_FILE');
+  assert.equal(t([PDF1, PDF1]), 'T_COMBINE_ONE_FILE');
+  // The combined file they were asked for must be accepted, and nobody is asked to combine twice.
+  assert.equal(t([PDF3], { earlierFile: true }), 'T_FILE_RECEIVED');
+  for (const lang of ['roman_urdu', 'english', 'urdu'] as const) {
+    assert.equal(t([PDF1], { earlierFile: true, outbound: [`Main Ayesha. ${gateText('T_COMBINE_ONE_FILE', lang)}`] }), 'T_DOCUMENT_RECEIVED', lang);
+  }
+  // Documents on file.
+  assert.equal(t([PDF1], { documentsOnFile: ['CV'] }), 'T_DOCUMENT_RECEIVED', 'probably the passport');
+  assert.equal(t([PDF1], { documentsOnFile: ['CV', 'Passport'], earlierFile: true }), 'T_DOCUMENT_RECEIVED', 'a medical report');
+  assert.ok(!/\bCV\b/.test(runFileGate(gateInput([PHOTO], { documentsOnFile: ['CV'] }))!.reply), 'never asks for a CV that is on file');
+  // Told to send this one document as a PDF: then it is right when it comes.
+  const single = runFileGate(gateInput([PHOTO], { documentsOnFile: ['CV'] }))!.answer;
+  assert.equal(t([PDF1], { documentsOnFile: ['CV'], earlierFile: true, outbound: [single] }), 'T_DOCUMENT_RECEIVED');
+  // We, or staff, asked for a photo.
+  assert.equal(t([PHOTO], { outbound: ['Apne passport ke pehle page ki saaf photo bhej dein.'] }), 'T_DOCUMENT_RECEIVED');
+  assert.equal(t([PHOTO], { outbound: [gateText('T_REJECT_IMAGE', 'roman_urdu')] }), 'T_REJECT_IMAGE');
+  // Not for people who are not looking for a job, nor while staff are talking to the customer.
+  for (const type of ['employer', 'agency', 'partner', 'other', 'staff']) assert.equal(t([PHOTO], { contactType: type }), null, type);
+  for (const type of [null, 'unknown', 'job_seeker', 'candidate']) assert.equal(t([PHOTO], { contactType: type }), 'T_REJECT_IMAGE', String(type));
+  assert.equal(t([PHOTO], { staffSpokeLast: true }), null);
+
+  const first = runFileGate(gateInput([PDF3], { introduced: false, countryKnown: false }))!;
+  assert.ok(/^Main Ayesha, Falisha Manpower Enterprises se\. Shukriya/.test(first.reply) && /kis mulk/.test(first.reply) && !first.staffShouldLook);
+  assert.ok(runFileGate(gateInput([PHOTO]))!.staffShouldLook, 'a photo may be a receipt or proof: staff still see it');
+});
+
+test('file gate: words sent with the file are answered, not ignored', () => {
+  for (const t of ['ye meri cv hai', 'passport', 'Please find my CV attached', 'Salam', 'یہ میری سی وی ہے', '']) assert.ok(onlyAboutTheFile([t]), t);
+  for (const t of ['fees kitni hai?', 'cv for driver job in Qatar', 'company ne 3 mahine se salary nahi di', 'ye cv theek hai?', 'mera visa kab aayega', 'koi job hai']) assert.ok(!onlyAboutTheFile([t]), t);
+  assert.equal(runFileGate(gateInput([PHOTO], { texts: ['fees kitni hai?'] }))!.sendAsIs, false);
+  // A photo may be proof of a problem; a readable file is always confirmed.
+  for (const t of ['company ne 4 mahine se salary nahi di, ye saboot hai', 'ye mera visa hai check kar dein', 'یہ رسید ہے']) {
+    assert.equal(runFileGate(gateInput([PHOTO], { texts: [t] })), null, t);
+    assert.equal(runFileGate(gateInput([PDF3], { texts: [t] }))?.template, 'T_FILE_RECEIVED', t);
+  }
+  assert.equal(runFileGate(gateInput([PHOTO], { texts: ['ye meri cv hai, visa kab lagega'] }))?.template, 'T_REJECT_IMAGE');
+  const again = output({ reply: `Shukriya ji. ${gateText('T_ASK_FILE', 'roman_urdu')}`, contact_type: 'job_seeker' });
+  assert.ok(checkDraft(draftInput(again, { burstText: 'Muhammad Asif, Gujranwala', oneFileRule: true, fileAsked: true })).fired.includes('reasked_file'));
+  assert.ok(!checkDraft(draftInput(again, { burstText: 'Qatar', oneFileRule: true })).fired.includes('reasked_file'));
+  assert.ok(asksForCvFile(gateText('T_ASK_FILE', 'roman_urdu')) && asksForCvFile(gateText('T_ASK_FILE', 'urdu')) && asksForCvFile(gateText('T_ASK_FILE', 'english')));
+  assert.ok(!asksForCvFile('Shukriya ji. Aap kis mulk mein job chahte hain?'));
+});
+
+test('output filter: no photo and no typed CV instead of the file', () => {
+  for (const bad of [
+    'Ji, CV ki photo bhi bhej dein.', 'A clear photo also works.', 'Please send a clear photo of your passport.', 'Photo chalegi ji.',
+    'Aap apni details yahan likh dein.', 'You can type your details here.', 'CV na ho to bhi registration ho sakti hai.', 'You can register without a CV.',
+    'اپنے پاسپورٹ کی صاف تصویر بھیج دیں۔', 'براہ کرم اپنی معلومات یہاں لکھ دیں۔',
+  ]) assert.ok(acceptsWithoutFile(bad), bad);
+  for (const fine of [
+    'Apni CV aur passport ek hi PDF ya Word file mein bhej dein.', 'Photo se CV nahi parhi ja sakti.', 'Please send a PDF, not a photo.',
+    'Shukriya, aapki bheji hui photo mil gayi hai.', 'Please apna sawal type kar dein.', 'Aapki details note kar li hain.', 'تصویر سے سی وی نہیں پڑھی جا سکتی۔',
+    'Koi aur baat hai to yahan likh dein.',
+  ]) assert.ok(!acceptsWithoutFile(fine), fine);
+  for (const lang of ['roman_urdu', 'english', 'urdu'] as const) {
+    for (const t of ['T_REJECT_IMAGE', 'T_REJECT_FORMAT', 'T_COMBINE_ONE_FILE', 'T_CHECK_PASSPORT', 'T_FILE_RECEIVED', 'T_DOCUMENT_RECEIVED', 'T_ASK_FILE'] as const) {
+      assert.ok(!acceptsWithoutFile(gateText(t, lang)), `${t} ${lang}`);
+      assert.equal(detectLanguage(gateText(t, lang)), lang, `${t} ${lang}`);
+    }
+  }
+  const reply = output({ reply: 'Ji, passport ki clear photo bhej dein.', contact_type: 'job_seeker', intent: 'cv_or_documents' });
+  assert.ok(checkDraft(draftInput(reply, { burstText: 'ok', oneFileRule: true })).fired.includes('accepts_without_file'));
+  assert.ok(!checkDraft(draftInput(reply, { burstText: 'ok' })).fired.includes('accepts_without_file'), 'staff asked for it');
+});
+
+test('unpaid salary or a kept passport always alerts staff', () => {
+  for (const t of [
+    'main qatar mein hoon 2 mahine se salary nahi mili company wale tang kar rahe hain',
+    'company ne 4 mahine se salary nahi di',
+    'My company has not paid my salary for 3 months',
+    'The company has taken my passport',
+    'kafeel ne passport rakh liya hai',
+    'میں سعودی عرب میں ہوں، کمپنی نے تین مہینے سے تنخواہ نہیں دی',
+  ]) assert.ok(workerInTrouble(t, t), t);
+  for (const t of ['salary kitni milegi qatar mein?', 'salary nahi batayi aap ne', 'mera passport ban gaya hai', 'Is the salary paid monthly?', 'passport nahi hai mere paas']) assert.ok(!workerInTrouble(t, t), t);
 });
 
 test('asking for our OEP number does not make the customer an agency', () => {

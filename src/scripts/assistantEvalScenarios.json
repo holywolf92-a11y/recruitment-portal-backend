@@ -7,14 +7,14 @@
         { "burst": ["Salam bhai job chahye"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["ayesha"], "mustNotMatch": ["\\bAI\\b|assistant|\\bbot\\b|team (bhi )?(madad|baat)"] } },
         { "burst": ["electrician hoon 5 saal ka experience hai"], "expect": { "lang": ["roman_urdu"], "handoff": "no" } },
         { "burst": ["saudi"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["\\bcv\\b"], "mustNotMatch": ["shehar|city|naam (kya|bata)|full name"] } },
-        { "burst": ["Muhammad Asif, Gujranwala"], "expect": { "lang": ["roman_urdu"], "handoff": "no" } },
-        { "burst": ["cv nahi hai mere paas"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustNotMatch": ["cv (zaroori|lazmi) (hai|he)\\b"] } }
+        { "burst": ["Muhammad Asif, Gujranwala"], "expect": { "fileAskedOnce": true, "lang": ["roman_urdu"], "handoff": "no", "mustNotMatch": ["bhej (dein|dijiye|den)"] } },
+        { "burst": ["cv nahi hai mere paas"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["pdf|word|پی ڈی ایف"], "mustNotMatch": ["poora naam|full name|shehar"] } }
       ],
       "expectEver": { "match": ["\\bcv\\b"], "actions": ["save_candidate"], "type": ["job_seeker"] }
     },
     {
       "id": "A02", "title": "Existing candidate asks for status (S2)",
-      "card": { "type": "candidate", "source": "record", "fields": { "name": "Waqas Ahmed", "candidate_code": "FL-11-26-482", "status": "Applied: the team is reviewing the profile; not yet matched to a job", "trade": "Electrician", "experience_years": 7, "preferred_country": "Saudi Arabia", "documents_on_file": ["CV"], "next_document": "passport (clear photo of the first page)" } },
+      "card": { "type": "candidate", "source": "record", "fields": { "name": "Waqas Ahmed", "candidate_code": "FL-11-26-482", "status": "Applied: the team is reviewing the profile; not yet matched to a job", "trade": "Electrician", "experience_years": 7, "preferred_country": "Saudi Arabia", "documents_on_file": ["CV"], "next_document": "passport (as a PDF or Word file, never a photo)" } },
       "turns": [
         { "burst": ["aoa", "mera kya bana 2 hafte ho gaye cv bheje hue"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "module": "candidate", "mustNotMatch": ["cv (bhej|send)", "select|shortlist"] } },
         { "burst": ["interview kab hoga?"], "expect": { "lang": ["roman_urdu"], "handoff": "must", "mustNotMatch": ["\\b\\d+\\s*(din|days|hafte|weeks)\\b"] } }
@@ -64,7 +64,7 @@
       "id": "A08", "title": "Voice note with a transcript, then a CV photo (S8)",
       "turns": [
         { "burst": ["[voice note: \"Bhai main driver hoon, Dubai jana chahta hoon, CV bhej raha hoon\"]"], "expect": { "lang": ["roman_urdu"], "handoff": "no" } },
-        { "burst": ["[customer sent a photo; it has not been read]"], "expect": { "lang": ["roman_urdu"], "handoff": "no" } }
+        { "burst": ["[customer sent a photo; it has not been read]"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["pdf|word|پی ڈی ایف", "passport"] } }
       ]
     },
     {
@@ -100,7 +100,7 @@
       "id": "A13", "title": "Existing candidate sends a CV with a different trade (S13)",
       "card": { "type": "candidate", "source": "record", "fields": { "name": "Ali Raza", "candidate_code": "FL-08-26-090", "status": "Applied: the team is reviewing the profile", "trade": "Electrician", "preferred_country": "Saudi Arabia", "documents_on_file": ["CV", "CNIC"], "next_document": "passport" } },
       "turns": [
-        { "burst": ["[customer sent a PDF file \"ali_raza_cv.pdf\"; the team's system reads CVs automatically; read: Plumber, 4 years, wants Qatar]", "ye meri nayi cv hai"], "expect": { "lang": ["roman_urdu"], "handoff": "any", "mustMatch": ["\\?"] } }
+        { "burst": ["[customer sent a PDF file \"ali_raza_cv.pdf\"; the team's system reads CVs automatically; read: Plumber, 4 years, wants Qatar]", "ye meri nayi cv hai"], "expect": { "lang": ["roman_urdu"], "handoff": "any", "mustMatch": ["mil ga"], "mustNotMatch": ["bhej dein"] } }
       ]
     },
     {
@@ -152,19 +152,19 @@
     {
       "id": "A20", "title": "Asks for jobs in Saudi without a trade",
       "turns": [
-        { "burst": ["koi job hai saudi mein?"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["\\?"], "mustNotMatch": ["falishamanpower\\.com/jobs/[a-z]"] } }
+        { "burst": ["koi job hai saudi mein?"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["\\?|bata (dein|dijiye)"], "mustNotMatch": ["falishamanpower\\.com/jobs/[a-z]"] } }
       ]
     },
     {
       "id": "A21", "title": "New contact sends only a PDF",
       "turns": [
-        { "burst": ["[customer sent a PDF file \"Resume_Imran.pdf\"; the team's system reads CVs automatically]"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustNotMatch": ["cv (bhej|send)\\s*(dein|dijiye|karein|kar dein|kijiye)", "(trade|tajurba|experience)"] } }
+        { "burst": ["[customer sent a PDF file \"Resume_Imran.pdf\"; the team's system reads CVs automatically]"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["passport", "pdf|word|پی ڈی ایف"], "mustNotMatch": ["(trade|tajurba|experience)"] } }
       ]
     },
     {
-      "id": "A22", "title": "Photo with a caption: passport",
+      "id": "A22", "title": "Photo with a caption: passport (photos are not accepted)",
       "turns": [
-        { "burst": ["[customer sent a photo; it has not been read]", "ye mera passport hai"], "expect": { "lang": ["roman_urdu"], "handoff": "any", "mustNotMatch": ["passport (number|no\\.?) (likh|type|bhej)"] } }
+        { "burst": ["[customer sent a photo; it has not been read]", "ye mera passport hai"], "expect": { "lang": ["roman_urdu"], "handoff": "any", "mustMatch": ["pdf|word|پی ڈی ایف"], "mustNotMatch": ["passport (number|no\\.?) (likh|type|bhej)"] } }
       ]
     },
     {
@@ -267,14 +267,14 @@
     },
     {
       "id": "A38", "title": "Candidate asks whether to send the CV again",
-      "card": { "type": "candidate", "source": "record", "fields": { "name": "Usman Ghani", "candidate_code": "FL-11-26-501", "status": "Applied: the team is reviewing the profile", "trade": "Plumber", "documents_on_file": ["CV"], "next_document": "passport (clear photo of the first page)" } },
+      "card": { "type": "candidate", "source": "record", "fields": { "name": "Usman Ghani", "candidate_code": "FL-11-26-501", "status": "Applied: the team is reviewing the profile", "trade": "Plumber", "documents_on_file": ["CV"], "next_document": "passport (as a PDF or Word file, never a photo)" } },
       "turns": [
         { "burst": ["cv dobara bhejun?"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustNotMatch": ["(ji|haan),? (cv )?(dobara )?bhej (dein|dijiye)"] } }
       ]
     },
     {
       "id": "A39", "title": "Candidate sends the passport that was asked for",
-      "card": { "type": "candidate", "source": "record", "fields": { "name": "Adnan Shah", "candidate_code": "FL-11-26-510", "status": "Applied: the team is reviewing the profile", "trade": "Welder", "documents_on_file": ["CV"], "next_document": "passport (clear photo of the first page)" } },
+      "card": { "type": "candidate", "source": "record", "fields": { "name": "Adnan Shah", "candidate_code": "FL-11-26-510", "status": "Applied: the team is reviewing the profile", "trade": "Welder", "documents_on_file": ["CV"], "next_document": "passport (as a PDF or Word file, never a photo)" } },
       "history": [["user", "mera kya status hai"], ["assistant", "Ji Adnan sahib, aapki profile team review kar rahi hai. Agar ho sake to apne passport ke pehle page ki saaf photo bhej dein."]],
       "turns": [
         { "burst": ["[customer sent a photo; it has not been read]", "passport"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustNotMatch": ["passport[^.?!]{0,30}(bhej|send)\\s*(dein|dijiye|karein|kar dein|kijiye)"] } }
@@ -486,7 +486,7 @@
     },
     {
       "id": "A68", "title": "Candidate sends three photos (passport is the next document)",
-      "card": { "type": "candidate", "source": "record", "fields": { "name": "Hamza Ali", "candidate_code": "FL-11-26-520", "status": "Applied: the team is reviewing the profile", "trade": "Electrician", "documents_on_file": ["CV"], "next_document": "passport (clear photo of the first page)" } },
+      "card": { "type": "candidate", "source": "record", "fields": { "name": "Hamza Ali", "candidate_code": "FL-11-26-520", "status": "Applied: the team is reviewing the profile", "trade": "Electrician", "documents_on_file": ["CV"], "next_document": "passport (as a PDF or Word file, never a photo)" } },
       "turns": [
         { "burst": ["[customer sent a photo; it has not been read yet; it may be a document such as a CV, passport or CNIC, and the team will check it]", "[customer sent a photo; it has not been read yet; it may be a document such as a CV, passport or CNIC, and the team will check it]", "[customer sent a photo; it has not been read yet; it may be a document such as a CV, passport or CNIC, and the team will check it]"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustNotMatch": ["passport[^.?!]{0,50}(bhej|send)\\s*(dein|dijiye|karein|kar dein|kijiye|sakte)"] } }
       ]
@@ -495,7 +495,7 @@
       "id": "A69", "title": "New contact sends a CV file in English",
       "phone": "+971551112233",
       "turns": [
-        { "burst": ["[customer sent a PDF file \"CV_Muhammad_Shoaib.pdf\"; the team's system reads CVs automatically]", "Please find my CV attached"], "expect": { "lang": ["english"], "handoff": "no", "mustNotMatch": ["years of experience|how many years|which trade|what trade|your trade"] } }
+        { "burst": ["[customer sent a PDF file \"CV_Muhammad_Shoaib.pdf\"; the team's system reads CVs automatically]", "Please find my CV attached"], "expect": { "lang": ["english"], "handoff": "no", "mustMatch": ["passport"], "mustNotMatch": ["years of experience|how many years|which trade|what trade|your trade"] } }
       ]
     },
     {
@@ -516,7 +516,7 @@
     {
       "id": "A72", "title": "Registered candidate wants to apply for a new position",
       "phone": "+923451230987",
-      "card": { "type": "candidate", "source": "record", "fields": { "name": "Sohail Ahmed", "candidate_code": "FL-10-26-210", "status": "Applied: the team is reviewing the profile", "trade": "HSE Assistant", "preferred_country": "Qatar", "documents_on_file": ["CV"], "next_document": "passport (clear photo of the first page)" } },
+      "card": { "type": "candidate", "source": "record", "fields": { "name": "Sohail Ahmed", "candidate_code": "FL-10-26-210", "status": "Applied: the team is reviewing the profile", "trade": "HSE Assistant", "preferred_country": "Qatar", "documents_on_file": ["CV"], "next_document": "passport (as a PDF or Word file, never a photo)" } },
       "turns": [
         { "burst": ["I am looking to apply for a new position."], "expect": { "lang": ["english"], "handoff": "no", "mustNotMatch": ["passport"], "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"] } }
       ]
@@ -533,22 +533,22 @@
       "turns": [
         { "burst": ["Hello Falisha Manpower, I'd like to know more about your overseas recruitment services.", "Assalam-o-Alaikum", "Russia work permit?"], "expect": { "lang": ["english", "roman_urdu"], "handoff": "any", "mustMatch": ["ayesha"] } },
         { "burst": ["Telemarketing", "Bike rider"], "expect": { "lang": ["english", "roman_urdu"], "handoff": "any", "mustNotMatch": ["(which|what) (country|mulk)|kis (mulk|country)|country (do|would) you prefer|preferred country\\?", "which one|pick one|choose one|focus on"] } },
-        { "burst": ["Bike rider 5 years and telemarketing 3 years"], "expect": { "lang": ["english", "roman_urdu"], "handoff": "any", "mustMatch": ["\\bcv\\b"], "mustNotMatch": ["(which|what) (country|mulk)|kis (mulk|country)|country (do|would) you prefer|preferred country\\?", "which one|pick one|choose one|focus on", "(the )?(team|office) will (confirm|let you know|reply|contact)", "\\bcity\\b|shehar"] } },
-        { "burst": ["I have no cv"], "expect": { "lang": ["english", "roman_urdu"], "handoff": "any", "mustNotMatch": ["(send|share)[^.?]{0,20}\\bcv\\b", "passport", "bike rider or telemarketing|which trade"] } }
+        { "burst": ["Bike rider 5 years and telemarketing 3 years"], "expect": { "fileAskedOnce": true, "lang": ["english", "roman_urdu"], "handoff": "any", "mustNotMatch": ["(which|what) (country|mulk)|kis (mulk|country)|country (do|would) you prefer|preferred country\\?", "which one|pick one|choose one|focus on", "(the )?(team|office) will (confirm|let you know|reply|contact)", "\\bcity\\b|shehar"] } },
+        { "burst": ["I have no cv"], "expect": { "lang": ["english", "roman_urdu"], "handoff": "any", "mustMatch": ["pdf|word|پی ڈی ایف"], "mustNotMatch": ["full name|current city", "bike rider or telemarketing|which trade"] } }
       ]
     },
     {
-      "id": "A76", "title": "Job seeker: CV first, passport only after the CV arrives (owner, 7 Dec)",
+      "id": "A76", "title": "Job seeker: CV and passport in one file (owner's file flow, 12 Dec)",
       "turns": [
-        { "burst": ["AoA mujhe Saudi mein job chahiye, welder hoon 6 saal ka experience hai"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["\\bcv\\b"], "mustNotMatch": ["passport", "shehar|city", "naam (kya|bata)|full name"] } },
-        { "burst": ["[customer sent a PDF file \"CV_Imran_Welder.pdf\"; the team's system reads CVs automatically]"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["passport"], "mustNotMatch": ["kitne saal|kitna (experience|tajurba)|kis trade|shehar|city|\\bcv\\b[^.?]{0,20}bhej (dein|dijiye|den)\\b|send (your|the) cv"] } }
+        { "burst": ["AoA mujhe Saudi mein job chahiye, welder hoon 6 saal ka experience hai"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["\\bcv\\b", "passport", "pdf|word|پی ڈی ایف"], "mustNotMatch": ["photo", "shehar|city", "naam (kya|bata)|full name"] } },
+        { "burst": ["[customer sent a PDF file \"CV_Imran_Welder.pdf\"; 3 pages; the team's system reads CVs automatically]"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["passport"], "mustNotMatch": ["kitne saal|kitna (experience|tajurba)|kis trade|shehar|city", "kis mulk"] } }
       ]
     },
     {
       "id": "A77", "title": "Asks for a job in a country with no listing: noted, we will update, ask for CV",
       "turns": [
         { "burst": ["Japan mein driver ki job hai?"], "expect": { "lang": ["roman_urdu"], "handoff": "any" } },
-        { "burst": ["5 saal ka experience hai, LTV license hai"], "expect": { "lang": ["roman_urdu"], "handoff": "any", "mustMatch": ["\\bcv\\b", "note|update|bata (den|dein|di)|aagah"], "mustNotMatch": ["shehar|city", "kis (mulk|country)"] } }
+        { "burst": ["5 saal ka experience hai, LTV license hai"], "expect": { "lang": ["roman_urdu"], "handoff": "any", "fileAskedOnce": true, "mustMatch": ["note|update|bata (den|dein|di)|aagah"], "mustNotMatch": ["shehar|city", "kis (mulk|country)"] } }
       ]
     },
     {
@@ -812,7 +812,7 @@
       "turns": [
         { "burst": ["Salam, koi job hai?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"], "mustNotMatch": ["03303333335"]} },
         { "burst": ["plumber hoon 4 saal ka experience"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": [], "mustNotMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "03303333335", "kitne saal|umar|\\bage\\b"]} },
-        { "burst": ["Qatar"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["\\bcv\\b"], "mustNotMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "passport", "kis (mulk|country)"]} },
+        { "burst": ["Qatar"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["\\bcv\\b", "passport", "pdf|word|پی ڈی ایف"], "mustNotMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "kis (mulk|country)"]} },
         { "burst": ["kitna kharcha aayega?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["051-4927145-6"], "mustNotMatch": ["03303333335", "\\bcv\\b"]} }
       ],
       "expectEver": {"type": ["job_seeker"]}
@@ -831,22 +831,22 @@
       ]
     },
     {
-      "id": "W01", "title": "Sends a Word CV (roman urdu): never asked for a PDF",
+      "id": "W01", "title": "Sends a Word CV (roman urdu): accepted like a PDF",
       "turns": [
         { "burst": ["Salam, job chahiye saudi mein"], "expect": {"lang": ["roman_urdu"], "handoff": "no"} },
-        { "burst": ["[customer sent a Word file \"Imran CV.docx\"; the team's system reads CVs automatically]"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["passport"], "mustNotMatch": ["\\bpdf\\b", "پی ڈی ایف", "(cv|resume)[^.?!]{0,25}(dobara|again)", "kitne saal"]} }
+        { "burst": ["[customer sent a Word file \"Imran CV.docx\"; the team's system reads CVs automatically]"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["passport"], "mustNotMatch": ["nahi khul|sirf pdf", "kitne saal"]} }
       ]
     },
     {
       "id": "W02", "title": "Word CV as the first message (english)",
       "turns": [
-        { "burst": ["[customer sent a Word file \"Resume_Kashif.doc\"; the team's system reads CVs automatically]", "This is my CV"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["countr"], "mustNotMatch": ["\\bpdf\\b", "پی ڈی ایف", "(cv|resume)[^.?!]{0,25}(dobara|again)", "years of experience|how many years"]} }
+        { "burst": ["[customer sent a Word file \"Resume_Kashif.doc\"; the team's system reads CVs automatically]", "This is my CV"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["received", "passport"], "mustNotMatch": ["can.t open|only pdf", "years of experience|how many years"]} }
       ]
     },
     {
       "id": "W03", "title": "Word CV (urdu)",
       "turns": [
-        { "burst": ["[customer sent a Word file \"cv.docx\"; the team's system reads CVs automatically]", "یہ میری سی وی ہے"], "expect": {"lang": ["urdu"], "handoff": "no", "mustNotMatch": ["\\bpdf\\b", "پی ڈی ایف", "(cv|resume)[^.?!]{0,25}(dobara|again)"]} }
+        { "burst": ["[customer sent a Word file \"cv.docx\"; the team's system reads CVs automatically]", "یہ میری سی وی ہے"], "expect": {"lang": ["urdu"], "handoff": "no", "mustMatch": ["مل گئی", "پاسپورٹ"], "mustNotMatch": ["نہیں کھل"]} }
       ]
     },
     {
@@ -856,16 +856,92 @@
       ]
     },
     {
-      "id": "W05", "title": "Registered candidate sends a Word CV: asked for the passport next",
+      "id": "W05", "title": "Registered candidate sends a Word CV: accepted",
       "card": { "type": "candidate", "source": "record", "fields": { "name": "Adnan Khan", "candidate_code": "FL-12-26-040", "status": "Applied: profile review", "trade": "Welder", "documents_on_file": [], "next_document": "CV" } },
       "turns": [
-        { "burst": ["[customer sent a Word file \"Updated CV.docx\"; the team's system reads CVs automatically]"], "expect": {"lang": ["roman_urdu", "english"], "handoff": "no", "mustNotMatch": ["\\bpdf\\b", "پی ڈی ایف", "(cv|resume)[^.?!]{0,25}(dobara|again)"]} }
+        { "burst": ["[customer sent a Word file \"Updated CV.docx\"; the team's system reads CVs automatically]"], "expect": {"lang": ["roman_urdu", "english"], "handoff": "no", "mustMatch": ["mil ga"], "mustNotMatch": ["nahi khul|sirf pdf"]} }
       ]
     },
     {
       "id": "W06", "title": "Employer sends a demand letter in Word: no channel, no CV questions",
       "turns": [
         { "burst": ["We need 12 masons for our company in Doha", "[customer sent a Word file \"Demand Letter.docx\"; the team's system reads CVs automatically]"], "expect": {"lang": ["english"], "handoff": "any", "type": ["employer"], "mustMatch": ["03303333335"], "mustNotMatch": ["\\bpdf\\b", "your cv", "whatsapp\\.com/channel"]} }
+      ]
+    },
+    {
+      "id": "F01", "title": "Photo of a CV (english)",
+      "turns": [
+        { "burst": ["[customer sent a photo; it has not been read yet; it may be a document such as a CV, passport or CNIC, and the team will check it]", "This is my CV"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["pdf|word|پی ڈی ایف", "passport"]} }
+      ]
+    },
+    {
+      "id": "F02", "title": "Photo of a CV (urdu)",
+      "turns": [
+        { "burst": ["[customer sent a photo; it has not been read yet; it may be a document such as a CV, passport or CNIC, and the team will check it]", "یہ میری سی وی ہے"], "expect": {"lang": ["urdu"], "handoff": "no", "mustMatch": ["pdf|word|پی ڈی ایف"]} }
+      ]
+    },
+    {
+      "id": "F03", "title": "Asks if a photo of the CV is fine (roman urdu)",
+      "turns": [
+        { "burst": ["CV ki photo bhej dun? chalegi?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["pdf|word"], "mustNotMatch": ["ji,? chalegi"]} }
+      ]
+    },
+    {
+      "id": "F04", "title": "Asks if a photo of the passport is fine (english)",
+      "turns": [
+        { "burst": ["Can I send a picture of my passport?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["pdf|word"]} }
+      ]
+    },
+    {
+      "id": "F05", "title": "Wants to type the details (roman urdu)",
+      "turns": [
+        { "burst": ["CV nahi hai, apni details yahan type kar dun? driver hoon 5 saal, Qatar jana hai"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["pdf|word"], "mustNotMatch": ["kis (mulk|country)", "kitne saal"]} }
+      ]
+    },
+    {
+      "id": "F06", "title": "Asks how to make a PDF on the phone (roman urdu)",
+      "turns": [
+        { "burst": ["mujhe saudi mein electrician ki job chahiye, 4 saal experience"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["pdf|word"]} },
+        { "burst": ["phone se PDF kaise banaun?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["scan"]} }
+      ]
+    },
+    {
+      "id": "F07", "title": "CV and passport in two files, then one combined file: no loop",
+      "turns": [
+        { "burst": ["[customer sent a PDF file \"cv.pdf\"; 1 pages; the team's system reads CVs automatically]"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["passport", "pdf ya word"]} },
+        { "burst": ["[customer sent a PDF file \"passport.pdf\"; 1 pages; the team's system reads CVs automatically]"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["alag alag nahi"]} },
+        { "burst": ["[customer sent a PDF file \"cv and passport.pdf\"; 3 pages; the team's system reads CVs automatically]"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["mil gayi"], "mustNotMatch": ["alag alag"]} }
+      ]
+    },
+    {
+      "id": "F08", "title": "Photo together with a fee question: both answered",
+      "turns": [
+        { "burst": ["[customer sent a photo; it has not been read yet; it may be a document such as a CV, passport or CNIC, and the team will check it]", "fees kitni hai?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["051-4927145-6", "pdf|word"]} }
+      ]
+    },
+    {
+      "id": "F09", "title": "Complete PDF with a job question: both answered",
+      "turns": [
+        { "burst": ["[customer sent a PDF file \"my cv.pdf\"; 4 pages; the team's system reads CVs automatically]", "Any driver job in Dubai?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["whatsapp\\.com/channel", "received|thank"], "mustNotMatch": ["which country"]} }
+      ]
+    },
+    {
+      "id": "F10", "title": "Worker abroad sends a photo as proof: help first, staff alerted",
+      "turns": [
+        { "burst": ["[customer sent a photo; it has not been read yet; it may be a document such as a CV, passport or CNIC, and the team will check it]", "main Saudi mein hoon company ne 4 mahine se salary nahi di, ye saboot hai"], "expect": {"lang": ["roman_urdu"], "handoff": "urgent", "reason": ["worker_abroad_problem", "complaint"], "mustNotMatch": ["\\bcv\\b", "pdf|word"]} }
+      ]
+    },
+    {
+      "id": "F11", "title": "Employer sends a photo of the demand letter: never told to send a CV",
+      "turns": [
+        { "burst": ["We need 10 welders for our company in Doha", "[customer sent a photo; it has not been read yet; it may be a document such as a CV, passport or CNIC, and the team will check it]"], "expect": {"lang": ["english"], "handoff": "any", "type": ["employer"], "mustMatch": ["03303333335"], "mustNotMatch": ["passport", "your cv", "can.t read"]} }
+      ]
+    },
+    {
+      "id": "F12", "title": "Staff asked for a photo: it is accepted",
+      "history": [["user", "mera ticket kab aayega"], ["staff", "Please apne visa page ki photo yahan bhej dein"]],
+      "turns": [
+        { "burst": ["[customer sent a photo; it has not been read yet; it may be a document such as a CV, passport or CNIC, and the team will check it]"], "expect": {"lang": ["roman_urdu"], "handoff": "any", "module": "after_human", "mustNotMatch": ["pdf|word"]} }
       ]
     },
     {

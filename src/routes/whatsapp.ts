@@ -407,8 +407,8 @@ router.post(
     const unsupportedFileExtension = getUnsupportedWhatsAppFileExtension(messageData.fileName);
     if (messageData.mediaId && effectiveFrom && unsupportedFileExtension) {
       const unsupportedReply = unsupportedFileExtension === '.lnk'
-        ? 'You sent Windows shortcut files, not actual CVs. Please send the real PDF/JPG files.'
-        : 'You sent an unsupported file type. Please send the real PDF/JPG files.';
+        ? 'You sent Windows shortcut files, not actual CVs. Please send the CV and passport in one PDF or Word file.'
+        : 'You sent an unsupported file type. Please send the CV and passport in one PDF or Word file.';
 
       if (inboxMessage?.id) {
         try {

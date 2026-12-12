@@ -10,13 +10,14 @@
  */
 import { CORE_PROMPT, MODULES, PROMPT_VERSION, type ModuleId } from './assistantPrompts';
 import { REPLY_SCHEMA, type AssistantContactType, type AssistantOutput, type HandoffReasonValue } from './replySchema';
-import { checkActions, checkDraft, impliedActions, isClosingMessage, phonesIn, urlsIn, type ActionResult } from './assistantChecks';
+import { checkActions, checkDraft, impliedActions, isClosingMessage, phonesIn, urlsIn, workerInTrouble, type ActionResult } from './assistantChecks';
 import { factsText, type Fact } from './knowledge';
 import { fileKindOf, handoffNoticeText, officeOpensNote, type HandoffReason } from './messages';
 import type { OfficeStatus, ReplyLanguage } from './language';
 import { estimateCostUsd } from './decisionLog';
 import { toldInChat, toldInChatLine } from './toldInChat';
 import { ageAdviceForTurn, ageAdviceLine, ageLimitText } from './ageRules';
+import { asksForCvFile, gateText, mentionsCvFile, oneFileRuleApplies, withIntro, type GateResult } from './fileGate';
 import { ASKS_FEES_RE, asksForVacancies, routeAnswer, VACANCY_CHANNEL_URL } from './contactRouting';
 
 export const DEFAULT_ASSISTANT_MODEL = 'gpt-6-luna';
@@ -76,6 +77,7 @@ export interface StoredMessage {
   body?: string | null;
   mime_type?: string | null;
   file_name?: string | null;
+  media_id?: string | null;
   sent_by_user_id?: string | null;
   kind?: string | null;
   is_template?: boolean | null;
@@ -87,7 +89,7 @@ export interface StoredMessage {
 
 /** Columns to select from whatsapp_messages for messageForModel. */
 export const STORED_MESSAGE_COLUMNS =
-  'id,direction,message_type,body,mime_type,file_name,sent_by_user_id,is_template,template_name,created_at,kind:raw->>kind,' +
+  'id,direction,message_type,body,mime_type,file_name,media_id,sent_by_user_id,is_template,template_name,created_at,kind:raw->>kind,' +
   'tap:raw->entry->0->changes->0->value->messages->0->interactive,btn:raw->entry->0->changes->0->value->messages->0->button';
 
 function captionOf(body: string | null | undefined): string {
@@ -194,15 +196,17 @@ export interface ContextInput {
 }
 
 /** An assistant message that already introduced itself (as Ayesha, or the old "AI assistant" line). */
-const INTRO_RE = /\bAyesha\b|\bAisha\b|عائشہ|عائشة|\bAI\b[^.\n]{0,25}(assistant|assistent)|AI اسسٹنٹ|اے آئی|مساعدة? (افتراضي|افتراضية|ذكي|ذكية)/i;
+export const INTRO_RE = /\bAyesha\b|\bAisha\b|عائشہ|عائشة|\bAI\b[^.\n]{0,25}(assistant|assistent)|AI اسسٹنٹ|اے آئی|مساعدة? (افتراضي|افتراضية|ذكي|ذكية)/i;
 
-export function buildContextBlock(input: ContextInput & { introduced?: boolean; toldLine?: string | null; ageLine?: string | null; sendVacancies?: boolean }): string {
+export function buildContextBlock(input: ContextInput & { introduced?: boolean; toldLine?: string | null; ageLine?: string | null; sendVacancies?: boolean; fileAnswer?: string | null; fileAsked?: boolean }): string {
   return [
     `# REPLY LANGUAGE: ${input.language} (detected from the customer's latest message; use it)`,
     `# INTRODUCED: ${input.introduced ? 'yes, you already introduced yourself in this chat; do not do it again' : 'not yet in this chat'}`,
     ...(input.toldLine ? [`# THE CUSTOMER ALREADY TOLD YOU: ${input.toldLine}`] : []),
     ...(input.ageLine ? [`# THE CUSTOMER'S AGE: ${input.ageLine}`] : []),
     ...(input.sendVacancies ? [`# ASKED FOR A JOB: yes, and the channel link is not sent yet: if this is a job seeker, include the VACANCIES channel link in this reply, as its own sentence, like: "${routeAnswer('vacancies', input.language)}"`] : []),
+    ...(input.fileAnswer ? [`# FILE JUST SENT: code has checked it. Put this in your reply, nearly word for word: "${input.fileAnswer}" Also answer the rest of their message. Say nothing else about files or documents.`] : []),
+    ...(input.fileAsked ? ['# FILE ALREADY ASKED FOR: you have asked for the CV and passport file in this chat. Do not ask for it again, unless they now ask about the CV, the passport, a photo or the file.'] : []),
     `# ALREADY SENT IN THIS CHAT: ${input.alreadySent.length ? input.alreadySent.join(' ') : 'nothing yet'} (do not send these again unless asked)`,
     `# OFFICE NOW: ${officeNowLine(input.office)}`,
     '',
@@ -290,6 +294,8 @@ export interface DraftInput {
   facts: Fact[];
   jobs: string[];
   office: OfficeStatus;
+  /** The file gate's answer when the customer sent words together with a file. */
+  fileAnswer?: string | null;
   model?: string;
   fallbackModel?: string;
 }
@@ -315,6 +321,30 @@ export interface DraftResult {
   factKeys: string[];
 }
 
+/** The file gate answers by itself: the same shape as an AI draft, so logging and sending stay the same. */
+export function fileGateDraft(gate: GateResult, moduleId: ModuleId, reply = gate.reply): DraftResult {
+  return {
+    ok: true,
+    output: null,
+    reply,
+    buttons: [],
+    handoff: { needed: false, reason: null, urgency: 'normal', note: null },
+    contactType: { proposed: null, confidence: null, accepted: false, why: 'file gate' },
+    actions: [],
+    checks: [`file_gate:${gate.template}`, ...(reply ? [] : ['file_gate_repeat_skipped'])],
+    attempts: 0,
+    model: null,
+    fallbackUsed: false,
+    usage: { input: 0, cached: 0, output: 0 },
+    costUsd: 0,
+    latencyMs: 0,
+    error: null,
+    promptVersion: PROMPT_VERSION,
+    moduleId,
+    factKeys: [],
+  };
+}
+
 function holdingReply(reason: HandoffReason, input: DraftInput): string {
   const forEmployer = reason === 'fees' && input.card.type === 'employer';
   return handoffNoticeText(forEmployer ? 'employer_commercial' : reason, input.language, input.office);
@@ -334,7 +364,9 @@ export async function draftAssistantReply(input: DraftInput): Promise<DraftResul
   const aboutThemselves = !input.card.type || !['employer', 'agency', 'partner', 'staff'].includes(input.card.type);
   const age = aboutThemselves ? ageAdviceForTurn(burstText, customerSaid) : null;
   const sendVacancies = aboutThemselves && age?.kind !== 'outside' && asksForVacancies(burstText) && !input.alreadySent.includes(VACANCY_CHANNEL_URL);
-  const context = buildContextBlock({ ...input, introduced, toldLine: toldInChatLine(toldInChat(customerSaid)), ageLine: age ? ageAdviceLine(age, input.language) : null, sendVacancies });
+  const oneFileRule = oneFileRuleApplies(input.card.type, input.moduleId === 'after_human');
+  const fileAsked = oneFileRule && !input.fileAnswer && !mentionsCvFile(burstText) && input.history.some((t) => t.role === 'assistant' && asksForCvFile(t.content));
+  const context = buildContextBlock({ ...input, introduced, toldLine: toldInChatLine(toldInChat(customerSaid)), ageLine: age ? ageAdviceLine(age, input.language) : null, sendVacancies, fileAsked });
   const messages: Array<{ role: string; content: string }> = [
     { role: 'system', content: CORE_PROMPT },
     { role: 'system', content: context },
@@ -391,6 +423,8 @@ export async function draftAssistantReply(input: DraftInput): Promise<DraftResul
       cardType: input.card.type,
       cardTypeFinal: input.card.typeSource === 'record' || input.card.typeSource === 'staff',
       age,
+      oneFileRule,
+      fileAsked,
     });
     checks.push(...check.fired.map((c) => (pass ? `retry:${c}` : c)));
     if (!check.regenerate.length || pass === 1) break;
@@ -418,6 +452,10 @@ export async function draftAssistantReply(input: DraftInput): Promise<DraftResul
   } else if (!reply && !(isClosingMessage(burstText) && !handoff.needed)) {
     reply = holdingReply(handoff.needed ? 'asked_for_person' : 'ai_failed', input);
     checks.push('empty_replaced_with_holding_line');
+  } else if (check?.fired.includes('accepts_without_file')) {
+    // Owner's output filter: still takes a photo or typed text after the retry.
+    reply = withIntro(gateText('T_ASK_FILE', input.language), input.language, introduced);
+    checks.push('replaced_with_ask_file');
   } else if (check?.missing && input.language !== 'arabic') {
     // Owner's routing (12 Dec 2026) still left out after the retry: code adds the line itself.
     const line = check.missing === 'age_limit' ? ageLimitText(age!.limits, input.language) : routeAnswer(check.missing, input.language);
@@ -472,6 +510,12 @@ export async function draftAssistantReply(input: DraftInput): Promise<DraftResul
   if (output && !handoff.needed && typeNow === 'employer' && ASKS_FEES_RE.test(burstText)) {
     handoff = { needed: true, reason: 'employer_commercial', urgency: 'normal', note: handoff.note || 'Employer asked about charges.' };
     checks.push('employer_handoff_added');
+  }
+
+  // Unpaid wages or a passport kept by the company: never depends on the AI remembering to alert staff.
+  if (output && aboutThemselves && handoff.urgency !== 'urgent' && workerInTrouble(burstText, customerSaid)) {
+    handoff = { needed: true, reason: 'worker_abroad_problem', urgency: 'urgent', note: handoff.note || 'Worker reports unpaid salary or a passport kept by the company.' };
+    checks.push('urgent_handoff_added');
   }
 
   // Handed over while the office is closed: tell the customer when it opens.

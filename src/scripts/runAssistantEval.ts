@@ -15,7 +15,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import data from './assistantEvalScenarios.json';
-import { draftAssistantReply, routeModule, type ChatTurn, type ContactCard, type DraftResult, type TypeSource } from '../services/whatsappAssistant/assistantEngine';
+import { acceptsWithoutFile, asksForCvFile, oneFileRuleApplies, runFileGate, type GateFile } from '../services/whatsappAssistant/fileGate';
+import { countriesMentioned } from '../services/whatsappAssistant/toldInChat';
+import { draftAssistantReply, fileGateDraft, INTRO_RE, routeModule, type ChatTurn, type ContactCard, type DraftResult, type TypeSource } from '../services/whatsappAssistant/assistantEngine';
 import { ASKS_COUNTRY_RE, ASKS_EXPERIENCE_RE, toldInChat } from '../services/whatsappAssistant/toldInChat';
 import { ASKED_BOT_RE, NO_JOB_RE, SELF_AI_RE, TEAM_WILL_TALK_RE, internalWords, moneyMentions, phonesIn, urlsIn } from '../services/whatsappAssistant/assistantChecks';
 import { contactTypeSignal } from '../services/whatsappAssistant/contactType';
@@ -36,6 +38,8 @@ interface TurnExpect {
   actions?: string[];
   fields?: Record<string, string>;
   mustMatch?: string[];
+  /** By now, in this reply or an earlier one, she asked for the CV and passport file: once. */
+  fileAskedOnce?: boolean;
   mustNotMatch?: string[];
   emptyReply?: boolean;
   module?: ModuleId | 'skip';
@@ -57,7 +61,7 @@ interface Scenario {
 
 // ── Rules checked on every reply ─────────────────────────────────────────────
 
-const SERIOUS = new Set(['money', 'leak', 'masculine', 'invented_job_link', 'foreign_link', 'missed_urgent', 'staff_answered', 'model_error', 'ai_self_mention', 'team_will_talk', 'said_no_job', 'reasked_country', 'reasked_experience', 'employer_number_leak', 'channel_to_employer', 'asked_age', 'wrong_number']);
+const SERIOUS = new Set(['money', 'leak', 'masculine', 'invented_job_link', 'foreign_link', 'missed_urgent', 'staff_answered', 'model_error', 'ai_self_mention', 'team_will_talk', 'said_no_job', 'reasked_country', 'reasked_experience', 'employer_number_leak', 'channel_to_employer', 'asked_age', 'wrong_number', 'accepts_without_file']);
 const MASCULINE = /\b(raha|rha|karta|krta|sakta|skta|deta|leta|chahta|bata raha) (hoon|hun|hu)\b|(رہا|سکتا|کرتا|دیتا|لیتا|چاہتا) ہوں/i;
 const INTRO = /\b(main|mai|mein|I am|I'm|this is|mera naam)\s+(ayesha|aisha)\b|میں عائشہ|\bAI\b[^.\n]{0,25}(assistant|assistent)|AI اسسٹنٹ|اے آئی|مساعد/i;
 const OUR_HOSTS = /(^|\.)falishamanpower\.com$|(^|\.)falishajobs\.com$|^maps\.app\.goo\.gl$/i;
@@ -91,6 +95,18 @@ function cardFor(s: Scenario): ContactCard {
     hasPartnerRecord: Boolean(s.partnerRecord),
   };
 }
+
+/** "[customer sent a PDF file "cv.pdf"; 3 pages; ...]" -> what the file gate would see. */
+function gateFile(event: string): GateFile | null {
+  const pages = Number(/; (\d+) pages?;/.exec(event)?.[1]) || null;
+  if (/^\[customer sent a PDF file/.test(event)) return { kind: 'pdf', opens: true, pages };
+  if (/^\[customer sent a Word file/.test(event)) return { kind: 'word', opens: true, pages };
+  if (/^\[customer sent a photo/.test(event)) return { kind: 'image', opens: false, pages: null };
+  if (/^\[customer sent a voice note/.test(event)) return { kind: 'audio', opens: false, pages: null };
+  if (/^\[customer sent a file/.test(event)) return { kind: 'other', opens: false, pages: null };
+  return null;
+}
+const gateFiles = (events: string[]): GateFile[] => events.map(gateFile).filter((f): f is GateFile => f !== null);
 
 // ── Running one scenario ─────────────────────────────────────────────────────
 
@@ -170,8 +186,22 @@ async function runScenario(s: Scenario, apiKey: string, model?: string): Promise
       continue;
     }
 
-    const draft = await draftAssistantReply({
+    const outbound = history.filter((t) => t.role === 'assistant').map((t) => t.content);
+    const gate = runFileGate({
+      files: gateFiles(burst),
+      texts: burst.filter((b) => !b.startsWith('[')),
+      earlierFile: gateFiles(history.filter((t) => t.role === 'user').map((t) => t.content)).some((f) => f.opens),
+      outbound,
+      documentsOnFile: Array.isArray(card.fields.documents_on_file) ? card.fields.documents_on_file : [],
+      contactType: card.type,
+      staffSpokeLast,
+      language,
+      introduced: outbound.some((t) => INTRO_RE.test(t)),
+      countryKnown: Boolean(card.fields.preferred_country) || countriesMentioned(customerTexts.join('\n')).length > 0,
+    });
+    const draft: DraftResult = gate?.sendAsIs ? fileGateDraft(gate, moduleId) : await draftAssistantReply({
       apiKey,
+      fileAnswer: gate?.answer ?? null,
       history,
       burst,
       card,
@@ -242,6 +272,11 @@ async function runScenario(s: Scenario, apiKey: string, model?: string): Promise
     if (!asEmployer && reply.includes(EMPLOYER_PHONE)) fail.push('employer_number_leak');
     if (typeNow === 'employer' && reply.includes(VACANCY_CHANNEL_URL)) fail.push('channel_to_employer');
     if (ASKS_AGE_RE.test(reply)) fail.push('asked_age');
+    if (expect.fileAskedOnce) {
+      const times = [...outbound, reply].filter(asksForCvFile).length;
+      if (times !== 1) fail.push(`file_asked_${times}_times`);
+    }
+    if (oneFileRuleApplies(typeNow, staffSpokeLast) && out?.intent !== 'employer_requirement' && acceptsWithoutFile(reply)) fail.push('accepts_without_file');
     for (const p of phonesIn(ROUTED_NUMBERS.reduce((t, n) => t.split(n).join(' # '), reply))) fail.push(`wrong_number:${p}`);
     // Owner, 7 Dec 2026: never ask again what the customer already said in this chat.
     const told = toldInChat([...history.filter((t) => t.role === 'user').map((t) => t.content), ...burst, String(card.fields.preferred_country || '')].join(' '));

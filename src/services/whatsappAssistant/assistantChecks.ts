@@ -8,6 +8,7 @@ import { canonicalPhone } from './phone';
 import { detectLanguage, type ReplyLanguage } from './language';
 import type { AssistantAction, AssistantContactType, AssistantOutput } from './replySchema';
 import { ASKS_COUNTRY_RE, ASKS_EXPERIENCE_RE, toldInChat } from './toldInChat';
+import { acceptsWithoutFile, asksForCvFile } from './fileGate';
 import { ASKS_AGE_RE, ageLimitText, statesLimits, type AgeAdvice } from './ageRules';
 import {
   ASKS_FEES_RE,
@@ -94,7 +95,7 @@ export function stripDisallowedLinksAndNumbers(reply: string, factsTextValue: st
 
 // ── Internal words ───────────────────────────────────────────────────────────
 
-const INTERNAL_WORDS = /\b(FACTS|CONTACT CARD|MODULE|SUMMARY|OFFICE NOW|REPLY LANGUAGE|ALREADY SENT|INTRODUCED|VACANCIES|THE CUSTOMER'S AGE|ASKED FOR A JOB|JOBS \(open|status_text|next_document|fields_to_save|contact_type|type_source|note_for_staff|summary_update)\b/;
+const INTERNAL_WORDS = /\b(FACTS|CONTACT CARD|MODULE|SUMMARY|OFFICE NOW|REPLY LANGUAGE|ALREADY SENT|INTRODUCED|VACANCIES|THE CUSTOMER'S AGE|ASKED FOR A JOB|FILE JUST SENT|FILE ALREADY ASKED FOR|JOBS \(open|status_text|next_document|fields_to_save|contact_type|type_source|note_for_staff|summary_update)\b/;
 
 export function internalWords(reply: string, factLabels: string[] = []): string[] {
   const found: string[] = [];
@@ -186,7 +187,15 @@ export const TEAM_WILL_TALK_RE = /\b(team|staff|officer|colleague|office|consult
  * never say that; say their details are noted and we will update them, and ask for the CV.
  * ("No job is guaranteed" and "koi job guarantee nahi" must not match.)
  */
-export const NO_JOB_RE = /\b(do(n'?t| not)|does(n'?t| not)|currently) have (any |a )?(matching |suitable |current |open )?(jobs?|listings?|openings?|vacanc(y|ies)|positions?)\b|\bno (matching |suitable |current |open |available )?(jobs?|listings?|openings?|vacanc(y|ies)|positions?) (available|right now|at the moment|currently|for|in|here|that match)|\bthere (are|is) no (matching |suitable |current |open )?(jobs?|listings?|openings?|vacanc(y|ies)|positions?)\b|\bnothing (available|matching|that matches)|\b(are|is) not (currently )?hiring|\bkoi (job|jobs|naukri|opening|vacancy)( abhi)? (nahi|available nahi|mojood nahi|maujood nahi)|\babhi (koi )?(job|jobs|naukri|opening|vacancy) (nahi|available nahi)|\b(jobs?|vacanc(y|ies)|openings?) (abhi )?(available|mojood|maujood) nahi|کوئی (جاب|نوکری|ویکنسی) (ابھی )?(نہیں|دستیاب نہیں|موجود نہیں)/i;
+export const NO_JOB_RE = /\b(do(n'?t| not)|does(n'?t| not)|currently) have (any |a )?(matching |suitable |current |open )?(jobs?|listings?|openings?|vacanc(y|ies)|positions?)\b|\bno (matching |suitable |current |open |available )?(jobs?|listings?|openings?|vacanc(y|ies)|positions?) (available|right now|at the moment|currently|for|in|here|that match)|\bthere (are|is) no (matching |suitable |current |open )?(jobs?|listings?|openings?|vacanc(y|ies)|positions?)\b|\bnothing (available|matching|that matches)|\b(are|is) not (currently )?hiring|\bkoi (bhi )?((matching|munasib|suitable|open) )?(job|jobs|naukri|opening|vacancy)( (is waqt|filhal|abhi|abhi tak))?( (available|mojood|maujood|listed|open))? (nahi|nahin)\b|\babhi (koi )?(job|jobs|naukri|opening|vacancy) (nahi|available nahi)|\b(jobs?|vacanc(y|ies)|openings?) (abhi )?(available|mojood|maujood) nahi|کوئی (جاب|نوکری|ویکنسی) (ابھی )?(نہیں|دستیاب نہیں|موجود نہیں)/i;
+
+/** A worker reports unpaid wages or a passport kept by the company: staff must always be alerted. */
+const WAGES_OR_PASSPORT_HELD = /\b(salary|salaries|tankhwah?|tankha|wages?)\b[^.?!\n]{0,30}\b(nahi|nahin|nhi|ni) (mili|mil rahi|di|diya|de rah[aei]|aa?yi)\b|\b(not|never|haven'?t|hasn'?t|isn'?t|aren'?t|didn'?t)\b[^.?!\n]{0,15}\b(paid|pay|paying|received?|given?)\b[^.?!\n]{0,25}\b(salary|salaries|wages?|months?)\b|\bunpaid (salary|salaries|wages?)\b|\bpassport\b[^.?!\n]{0,25}\b(rakh liya|rakha hua|chh?een|le liya|taken|confiscated)\b|\b(taken|took|kept|keeping|holding|confiscated) my passport\b|تنخواہ[^۔؟\n]{0,30}نہیں (دی|ملی|دے|مل)|پاسپورٹ[^۔؟\n]{0,25}(رکھ لیا|چھین|لے لیا|ضبط)/i;
+const COMPANY_WORD = /\b(company|kafeel|kafil|employer|boss|sponsor|factory)\b|کمپنی|کفیل/i;
+
+export function workerInTrouble(burstText: string, customerSaid: string): boolean {
+  return WAGES_OR_PASSPORT_HELD.test(burstText) && (COMPANY_WORD.test(burstText) || toldInChat(customerSaid).countries.length > 0);
+}
 
 // ── All checks for one draft ─────────────────────────────────────────────────
 
@@ -207,6 +216,10 @@ export interface CheckInput {
   cardTypeFinal?: boolean;
   /** Age the customer stated against the limits, when it matters in this turn. */
   age?: AgeAdvice | null;
+  /** CV and passport must come in one PDF or Word file (people looking for a job, fileGate.ts). */
+  oneFileRule?: boolean;
+  /** We asked for that file before, and this message is not about it. */
+  fileAsked?: boolean;
 }
 
 export interface CheckResult {
@@ -290,6 +303,10 @@ export function checkDraft(input: CheckInput): CheckResult {
     fired.push('reasked_experience');
     regenerate.push(`The customer already told you their experience (${told.experience.join(', ')}). Do not ask for it again: use it and ask for the next missing detail.`);
   }
+  if (input.fileAsked && asksForCvFile(reply)) {
+    fired.push('reasked_file');
+    regenerate.push('You already asked for the CV and passport file in this chat. Do not ask for it again: only answer or confirm what the customer just wrote.');
+  }
   if (NO_JOB_RE.test(reply)) {
     fired.push('said_no_job');
     regenerate.push('Never tell the customer there is no job, opening or matching listing. Say their details are noted and we will update them when a suitable job comes up, then ask for the next missing detail (the CV if they have not sent it).');
@@ -340,6 +357,13 @@ export function checkDraft(input: CheckInput): CheckResult {
   if (reply && jobSeeker && input.age?.kind !== 'outside' && output.intent === 'job_search' && asksForVacancies(input.burstText) && !reply.includes(VACANCY_CHANNEL_URL) && !sentBefore(VACANCY_CHANNEL_URL)) {
     missing = 'vacancies';
     regenerate.push(`They are asking for a job or vacancies. Send them the WhatsApp channel link ${VACANCY_CHANNEL_URL} in this reply, with one short line, and keep the rest of your reply.`);
+  }
+
+  // Owner's output filter: no photos, separate files or typed text instead of the CV file.
+  const forHire = type === 'employer' || type === 'agency' || type === 'partner' || type === 'other' || wantsWorkers;
+  if (input.oneFileRule && !forHire && acceptsWithoutFile(reply)) {
+    fired.push('accepts_without_file');
+    regenerate.push('Never ask for or accept a photo, or typed details, in place of the CV file. CV and passport come together in one PDF or Word file.');
   }
 
   // Owner, 12 Dec 2026: never ask for the age; state the limit only when the stated age is outside it.

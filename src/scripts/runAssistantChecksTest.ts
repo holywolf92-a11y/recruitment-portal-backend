@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import {
   ASKED_BOT_RE,
   NO_JOB_RE,
+  SAYS_NO_INFO_RE,
   workerInTrouble,
   SELF_AI_RE,
   TEAM_WILL_TALK_RE,
@@ -21,7 +22,7 @@ import {
   stripDisallowedLinksAndNumbers,
   type CheckInput,
 } from '../services/whatsappAssistant/assistantChecks';
-import { alreadySentIn, buildContextBlock, messageForModel, routeModule, type ContactCard } from '../services/whatsappAssistant/assistantEngine';
+import { alreadySentIn, buildContextBlock, messageForModel, routeModule, staffToldIn, type ContactCard } from '../services/whatsappAssistant/assistantEngine';
 import { cardFromRecords } from '../services/whatsappAssistant/assistantTurn';
 import { assistantMode } from '../services/whatsappAssistant/assistantMode';
 import { actionHelpers } from '../services/whatsappAssistant/assistantActions';
@@ -742,6 +743,26 @@ test('output filter: no photo and no typed CV instead of the file', () => {
   const reply = output({ reply: 'Ji, passport ki clear photo bhej dein.', contact_type: 'job_seeker', intent: 'cv_or_documents' });
   assert.ok(checkDraft(draftInput(reply, { burstText: 'ok', oneFileRule: true })).fired.includes('accepts_without_file'));
   assert.ok(!checkDraft(draftInput(reply, { burstText: 'ok' })).fired.includes('accepts_without_file'), 'staff asked for it');
+});
+
+test('what staff told the customer is not forgotten', () => {
+  const staff = 'Asif sahib, aapka trade test 12 December ko Rawalpindi office mein hai, subah 9 baje aayein';
+  const history = [
+    { role: 'user' as const, content: 'test kab hai?' },
+    { role: 'assistant' as const, content: `[staff message] ${staff}` },
+    { role: 'user' as const, content: 'ok' },
+    { role: 'assistant' as const, content: 'Ji, shukriya.' },
+  ];
+  assert.deepEqual(staffToldIn(history), [staff]);
+  assert.deepEqual(staffToldIn(history.slice(2)), []);
+
+  for (const said of ['Trade test ki jagah ki maloomat mere paas abhi nahi hai.', 'Test ki location mere paas maujood maloomat mein nahi hai.', "I don't have the location of your test right now.", 'میرے پاس ابھی یہ معلومات نہیں ہیں۔']) assert.ok(SAYS_NO_INFO_RE.test(said), said);
+  for (const fine of ['Aapka test Rawalpindi office mein hai.', 'Photo se CV nahi parhi ja sakti.', 'Your test is at the Rawalpindi office at 9am.', "If you don't have a CV, a composing shop can make one."]) assert.ok(!SAYS_NO_INFO_RE.test(fine), fine);
+
+  const miss = output({ reply: 'Test ki jagah ki maloomat mere paas abhi nahi hai.', contact_type: 'candidate', intent: 'application_status' });
+  const r = checkDraft(draftInput(miss, { burstText: 'test kahan hai?', staffTold: [staff] }));
+  assert.ok(r.fired.includes('no_info_but_staff_wrote') && r.regenerate.some((x) => x.includes('Rawalpindi')));
+  assert.ok(!checkDraft(draftInput(miss, { burstText: 'test kahan hai?', staffTold: [] })).fired.includes('no_info_but_staff_wrote'));
 });
 
 test('unpaid salary or a kept passport always alerts staff', () => {

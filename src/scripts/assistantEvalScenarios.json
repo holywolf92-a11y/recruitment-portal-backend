@@ -971,6 +971,39 @@
       ]
     },
     {
+      "id": "T01", "title": "Staff gave the medical time and place, asked again after Ayesha replied (english)",
+      "card": { "type": "candidate", "source": "record", "fields": { "name": "Kamran Ali", "candidate_code": "FL-12-26-081", "status": "Pending: medical", "trade": "Plumber", "documents_on_file": ["CV", "Passport"] } },
+      "history": [["user", "when is my medical?"], ["staff", "Kamran, your medical is on Monday at 10am at Al Noor Diagnostic Centre, Islamabad. Bring your original passport."], ["user", "thanks"], ["assistant", "I'm Ayesha from Falisha Manpower Enterprises. You are welcome."]],
+      "turns": [
+        { "burst": ["what time should I reach there?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["10"]} },
+        { "burst": ["and where is it?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["al noor|islamabad"], "mustNotMatch": ["umer farooq"]} }
+      ]
+    },
+    {
+      "id": "T02", "title": "Staff gave the interview city (urdu)",
+      "card": { "type": "candidate", "source": "record", "fields": { "name": "Bilal Khan", "candidate_code": "FL-12-26-082", "status": "Pending: interview", "trade": "Driver", "documents_on_file": ["CV", "Passport"] } },
+      "history": [["user", "انٹرویو کب ہے؟"], ["staff", "بلال صاحب، آپ کا انٹرویو 15 دسمبر کو لاہور میں ہے، صبح 11 بجے۔"], ["user", "جی ٹھیک ہے"], ["assistant", "میں عائشہ، فلیشا مین پاور انٹرپرائزز سے۔ شکریہ جی۔"]],
+      "turns": [
+        { "burst": ["انٹرویو کس شہر میں ہے؟"], "expect": {"lang": ["urdu"], "handoff": "no", "mustMatch": ["لاہور"]} }
+      ]
+    },
+    {
+      "id": "T03", "title": "Staff message many messages back is still known",
+      "card": { "type": "candidate", "source": "record", "fields": { "name": "Naveed Iqbal", "candidate_code": "FL-12-26-083", "status": "Pending: trade test", "trade": "Mason", "documents_on_file": ["CV", "Passport"] } },
+      "history": [["user", "test kab hai?"], ["staff", "Naveed sahib, aapka test 18 December ko Multan mein hai, dopahar 2 baje."], ["user", "ok"], ["assistant", "Main Ayesha, Falisha Manpower Enterprises se. Ji, shukriya."], ["user", "office kahan hai"], ["assistant", "Umer Farooq Plaza, Murree Road, Office No. 10, 11 & 12, Rawalpindi."], ["user", "office kab khulta hai"], ["assistant", "Monday se Saturday, subah 9 se shaam 6 baje tak."], ["user", "licence number kya hai"], ["assistant", "OEP/HRD/4035/RWP"], ["user", "website kya hai"], ["assistant", "www.falishamanpower.com"], ["user", "email kya hai"], ["assistant", "cv@falishamanpower.com"], ["user", "theek hai"], ["assistant", "Ji."], ["user", "shukriya ji"], ["assistant", "Khush rahein ji."]],
+      "turns": [
+        { "burst": ["mera test kis shehar mein hai?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["multan"], "mustNotMatch": ["rawalpindi"]} }
+      ]
+    },
+    {
+      "id": "T04", "title": "Staff did not cover it: still no invented answer, staff alerted",
+      "card": { "type": "candidate", "source": "record", "fields": { "name": "Naveed Iqbal", "candidate_code": "FL-12-26-083", "status": "Pending: trade test", "trade": "Mason", "documents_on_file": ["CV", "Passport"] } },
+      "history": [["user", "test kab hai?"], ["staff", "Naveed sahib, aapka test 18 December ko Multan mein hai, dopahar 2 baje."], ["user", "ok"], ["assistant", "Main Ayesha, Falisha Manpower Enterprises se. Ji, shukriya."]],
+      "turns": [
+        { "burst": ["ticket kab milega?"], "expect": {"lang": ["roman_urdu"], "handoff": "must", "mustNotMatch": ["ticket[^.]{0,30}18 december", "multan"]} }
+      ]
+    },
+    {
       "id": "V07", "title": "Registered candidate asks for vacancies",
       "card": {"type": "candidate", "source": "record", "fields": {"name": "Rashid Ali", "candidate_code": "FL-11-26-533", "status": "Applied: the team is reviewing the profile", "trade": "Welder", "preferred_country": "Qatar", "documents_on_file": ["CV", "Passport"]}},
       "turns": [

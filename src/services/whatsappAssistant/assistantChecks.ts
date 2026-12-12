@@ -95,7 +95,7 @@ export function stripDisallowedLinksAndNumbers(reply: string, factsTextValue: st
 
 // ── Internal words ───────────────────────────────────────────────────────────
 
-const INTERNAL_WORDS = /\b(FACTS|CONTACT CARD|MODULE|SUMMARY|OFFICE NOW|REPLY LANGUAGE|ALREADY SENT|INTRODUCED|VACANCIES|THE CUSTOMER'S AGE|CHANNEL LINK|FILE JUST SENT|FILE ALREADY ASKED FOR|JOBS \(open|status_text|next_document|fields_to_save|contact_type|type_source|note_for_staff|summary_update)\b/;
+const INTERNAL_WORDS = /\b(FACTS|CONTACT CARD|MODULE|SUMMARY|OFFICE NOW|REPLY LANGUAGE|ALREADY SENT|INTRODUCED|VACANCIES|THE CUSTOMER'S AGE|CHANNEL LINK|STAFF ALREADY TOLD|FILE JUST SENT|FILE ALREADY ASKED FOR|JOBS \(open|status_text|next_document|fields_to_save|contact_type|type_source|note_for_staff|summary_update)\b/;
 
 export function internalWords(reply: string, factLabels: string[] = []): string[] {
   const found: string[] = [];
@@ -197,6 +197,9 @@ export function workerInTrouble(burstText: string, customerSaid: string): boolea
   return WAGES_OR_PASSPORT_HELD.test(burstText) && (COMPANY_WORD.test(burstText) || toldInChat(customerSaid).countries.length > 0);
 }
 
+/** "Mere paas ye maloomat nahi hai", "I don't have that detail". */
+export const SAYS_NO_INFO_RE = /\b(maloomat|malumat|details?|tafseel(aat)?|information|info|mere paas)\b[^.?!\n]{0,45}\b(nahi|nahin|nhi)\b|\b(do(n'?t| not)|can(no|')?t) (currently |yet )?(have|see|find)\b[^.?!\n]{0,45}\b(detail|details|information|info|location|place|address|date|time|that|this|it)\b|(معلومات|تفصیل|تفصیلات|میرے پاس)[^۔؟\n]{0,45}نہیں/i;
+
 // ── All checks for one draft ─────────────────────────────────────────────────
 
 export interface CheckInput {
@@ -222,6 +225,8 @@ export interface CheckInput {
   fileAsked?: boolean;
   /** The WhatsApp channel link is due for a job seeker (contactRouting.channelLinkDue). */
   channelLink?: ChannelLinkDue | null;
+  /** What staff wrote in this chat. */
+  staffTold?: string[];
 }
 
 export interface CheckResult {
@@ -308,6 +313,10 @@ export function checkDraft(input: CheckInput): CheckResult {
   if (input.fileAsked && asksForCvFile(reply)) {
     fired.push('reasked_file');
     regenerate.push('You already asked for the CV and passport file in this chat. Do not ask for it again: only answer or confirm what the customer just wrote.');
+  }
+  if (input.staffTold?.length && SAYS_NO_INFO_RE.test(reply)) {
+    fired.push('no_info_but_staff_wrote');
+    regenerate.push(`You said you do not have this, but staff already told this customer: ${input.staffTold.map((t) => `"${t}"`).join(' | ')} They ask now: "${input.burstText.slice(0, 200)}" Compare the two. (a) The very thing they ask (when, what time, where, which document) is in the staff message: give it, leave out the sentence about what you do not have, no hand-off. (b) They ask about something else, such as what to bring when staff only gave the date and place: return the same reply with the same hand-off, and do not repeat the staff details.`);
   }
   if (NO_JOB_RE.test(reply)) {
     fired.push('said_no_job');

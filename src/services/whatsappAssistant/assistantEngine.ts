@@ -139,8 +139,18 @@ export function messageForModel(m: StoredMessage): ChatTurn | null {
     return { role: 'assistant', content: `[template message sent: ${m.template_name || body.replace(/^\[template:\s*/i, '').replace(/\].*$/, '')}]` };
   }
   const text = body.replace(/^\[(buttons|list)\]\s*/i, '').slice(0, 600);
-  if (m.sent_by_user_id) return { role: 'assistant', content: `[staff message] ${text}` };
+  if (m.sent_by_user_id) return { role: 'assistant', content: `${STAFF_PREFIX}${text}` };
   return { role: 'assistant', content: text };
+}
+
+const STAFF_PREFIX = '[staff message] ';
+
+/** What staff wrote in this chat (the last five), so it is not lost once the assistant has replied again. */
+export function staffToldIn(history: ChatTurn[]): string[] {
+  return history
+    .filter((t) => t.role === 'assistant' && t.content.startsWith(STAFF_PREFIX))
+    .slice(-5)
+    .map((t) => t.content.slice(STAFF_PREFIX.length).replace(/\s+/g, ' ').trim().slice(0, 300));
 }
 
 /** Merges consecutive messages from the same side, as WhatsApp users send bursts. */
@@ -198,11 +208,12 @@ export interface ContextInput {
 /** An assistant message that already introduced itself (as Ayesha, or the old "AI assistant" line). */
 export const INTRO_RE = /\bAyesha\b|\bAisha\b|عائشہ|عائشة|\bAI\b[^.\n]{0,25}(assistant|assistent)|AI اسسٹنٹ|اے آئی|مساعدة? (افتراضي|افتراضية|ذكي|ذكية)/i;
 
-export function buildContextBlock(input: ContextInput & { introduced?: boolean; toldLine?: string | null; ageLine?: string | null; channelLink?: ChannelLinkDue | null; fileAnswer?: string | null; fileAsked?: boolean }): string {
+export function buildContextBlock(input: ContextInput & { introduced?: boolean; toldLine?: string | null; ageLine?: string | null; channelLink?: ChannelLinkDue | null; fileAnswer?: string | null; fileAsked?: boolean; staffTold?: string[] }): string {
   return [
     `# REPLY LANGUAGE: ${input.language} (detected from the customer's latest message; use it)`,
     `# INTRODUCED: ${input.introduced ? 'yes, you already introduced yourself in this chat; do not do it again' : 'not yet in this chat'}`,
     ...(input.toldLine ? [`# THE CUSTOMER ALREADY TOLD YOU: ${input.toldLine}`] : []),
+    ...(input.staffTold?.length ? [`# STAFF ALREADY TOLD THIS CUSTOMER (true, oldest first): ${input.staffTold.map((t) => `"${t}"`).join(' | ')} If the very thing they ask now (the date, the time, the place, a document) is in here, give it from here and never say you do not have it. If they ask about something else that is not in here, do not answer with these details instead: say you do not have it and hand over.`] : []),
     ...(input.ageLine ? [`# THE CUSTOMER'S AGE: ${input.ageLine}`] : []),
     ...(input.channelLink === 'asked' ? [`# CHANNEL LINK: they are asking for a job. If this is a job seeker, include the VACANCIES channel link in this reply (again, if it was sent earlier), as its own sentence, like: "${routeAnswer('vacancies', input.language)}"`] : []),
     ...(input.channelLink === 'first' ? [`# CHANNEL LINK: not sent in this chat yet. If this person is looking for a job (they give a trade or a country, want to apply or register, or talk about a job), include it in this reply as its own sentence, like: "${routeAnswer('vacancies', input.language)}" Leave it out when they only ask for a number, an address, fees, a visa or news about their own case, or report a problem.`] : []),
@@ -368,7 +379,8 @@ export async function draftAssistantReply(input: DraftInput): Promise<DraftResul
   const channelLink = !aboutThemselves || age?.kind === 'outside' || input.fileAnswer?.includes(VACANCY_CHANNEL_URL) || (due === 'first' && input.moduleId === 'after_human') ? null : due;
   const oneFileRule = oneFileRuleApplies(input.card.type, input.moduleId === 'after_human');
   const fileAsked = oneFileRule && !input.fileAnswer && !mentionsCvFile(burstText) && input.history.some((t) => t.role === 'assistant' && asksForCvFile(t.content));
-  const context = buildContextBlock({ ...input, introduced, toldLine: toldInChatLine(toldInChat(customerSaid)), ageLine: age ? ageAdviceLine(age, input.language) : null, channelLink, fileAsked });
+  const staffTold = staffToldIn(input.history);
+  const context = buildContextBlock({ ...input, staffTold, introduced, toldLine: toldInChatLine(toldInChat(customerSaid)), ageLine: age ? ageAdviceLine(age, input.language) : null, channelLink, fileAsked });
   const messages: Array<{ role: string; content: string }> = [
     { role: 'system', content: CORE_PROMPT },
     { role: 'system', content: context },
@@ -428,6 +440,7 @@ export async function draftAssistantReply(input: DraftInput): Promise<DraftResul
       oneFileRule,
       fileAsked,
       channelLink,
+      staffTold,
     });
     checks.push(...check.fired.map((c) => (pass ? `retry:${c}` : c)));
     if (!check.regenerate.length || pass === 1) break;

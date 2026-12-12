@@ -572,7 +572,14 @@ test('an employer asking about charges gets the employer number, not the landlin
 
 test('a Word CV is handled like a PDF: never "send it as a PDF"', () => {
   const doc = (file_name: string, mime_type = '') => ({ message_type: 'document', mime_type, file_name });
-  for (const name of ['cv.docx', 'CV.DOC', 'resume.rtf']) assert.equal(fileKindOf(doc(name)), 'word', name);
+  for (const name of ['cv.docx', 'CV.DOC']) assert.equal(fileKindOf(doc(name)), 'word', name);
+  // Owner, 12 Dec 2026: PDF, .doc and .docx only.
+  for (const name of ['cv.rtf', 'cv.odt', 'cv.txt', 'cv.xlsx', 'cv.pptx', 'cv.html', 'cv.pages', 'cv.docm', 'cv.zip']) {
+    assert.equal(fileKindOf({ message_type: 'document', mime_type: 'application/octet-stream', file_name: name }), 'other', name);
+  }
+  assert.equal(fileKindOf({ message_type: 'document', mime_type: 'application/rtf', file_name: null }), 'other');
+  assert.equal(fileKindOf({ message_type: 'document', mime_type: 'application/msword', file_name: 'cv.rtf' }), 'other');
+  assert.equal(fileKindOf({ message_type: 'document', mime_type: 'application/rtf', file_name: 'cv.doc' }), 'word');
   assert.equal(fileKindOf(doc('cv', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')), 'word');
   assert.equal(fileKindOf(doc('cv.pdf', 'application/pdf')), 'pdf');
   // The CV reader does not read OpenDocument files.

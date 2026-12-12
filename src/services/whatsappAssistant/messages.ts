@@ -30,8 +30,10 @@ export function fileKindOf(message: { message_type?: string | null; mime_type?: 
   if (type === 'image' || mime.startsWith('image/')) return 'image';
   if (type === 'document' || mime) {
     if (mime === 'application/pdf' || name.endsWith('.pdf')) return 'pdf';
-    // Same test as the CV reader (.doc, .docx, RTF): an OpenDocument file is not read, so it stays 'other'.
-    if (isWordFile(name, mime)) return 'word';
+    // Owner, 12 Dec 2026: only PDF, .doc and .docx are allowed on WhatsApp. The CV reader also opens
+    // RTF (email), so that is taken out here. The name wins over the type the phone sends.
+    const rtf = name.trim().endsWith('.rtf') || (/^(application|text)\/rtf\b/.test(mime) && !/\.docx?$/.test(name.trim()));
+    if (!rtf && isWordFile(name, mime)) return 'word';
     if (mime.startsWith('image/')) return 'image';
     return 'other';
   }

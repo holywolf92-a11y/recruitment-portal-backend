@@ -77,7 +77,7 @@ export const BUILT_IN_FACTS: Fact[] = [
   {
     key: 'cv_contact',
     label: 'WHERE TO SEND THE CV',
-    body: `On WhatsApp: right here in this chat, ${CV_WHATSAPP} (the CV number). By email: ${CV_EMAIL}. CV and passport go together in ONE PDF or Word file (.docx, .doc, RTF); photos and typed details cannot be used. How to make the file: scan the CV and the passport into one PDF with a free scanner app on the phone (for example Google Drive), or any computer / composing shop can make it. ${answerExamples('cv_whatsapp')}`,
+    body: `On WhatsApp: right here in this chat, ${CV_WHATSAPP} (the CV number). By email: ${CV_EMAIL}. CV and passport go together in ONE PDF or Word file (.doc or .docx). Only these types are allowed: no photos, no other file types, no typed details. How to make the file: scan the CV and the passport into one PDF with a free scanner app on the phone (for example Google Drive), or any computer / composing shop can make it. ${answerExamples('cv_whatsapp')}`,
     status: 'approved',
     source: 'built_in',
   },

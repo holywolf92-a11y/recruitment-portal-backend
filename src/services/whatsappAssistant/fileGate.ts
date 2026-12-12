@@ -48,7 +48,7 @@ const startsWith = (b: Buffer, bytes: number[]) => bytes.every((x, i) => b[i] ==
 /** By content. The CV reader needs "%PDF-" at the very start, so that is the test here too. */
 export function realFileType(b: Buffer): 'pdf' | 'word' | null {
   if (b.subarray(0, 5).toString('latin1') === '%PDF-') return 'pdf';
-  if (b.subarray(0, 5).toString('latin1') === '{\\rtf') return 'word';
+  if (b.subarray(0, 5).toString('latin1') === '{\\rtf') return 'word'; // what some programs save as .doc
   if (startsWith(b, [0xd0, 0xcf, 0x11, 0xe0])) return 'word'; // .doc
   if (startsWith(b, [0x50, 0x4b, 0x03, 0x04]) && b.includes('word/')) return 'word'; // .docx
   return null;
@@ -113,9 +113,9 @@ const TEXT: Record<Exclude<GateTemplate, 'T_VOICE_NOTE'>, Record<Lang3, string>>
     urdu: 'شکریہ، تصویر مل گئی ہے، لیکن تصویر سے سی وی یا پاسپورٹ نہیں پڑھا جا سکتا۔ براہ کرم اپنی سی وی اور پاسپورٹ ایک ہی پی ڈی ایف یا ورڈ فائل میں بھیج دیں۔ کوئی اور بات ہے تو یہاں لکھ دیں۔',
   },
   T_REJECT_FORMAT: {
-    roman_urdu: 'Shukriya, lekin ye file hamare system mein nahi khul sakti. Please apni CV aur passport ek hi PDF ya Word file mein bhej dein.',
-    english: "Thank you, but our system can't open this file. Please send your CV and passport together in one PDF or Word file.",
-    urdu: 'شکریہ، لیکن یہ فائل ہمارے سسٹم میں نہیں کھل سکتی۔ براہ کرم اپنی سی وی اور پاسپورٹ ایک ہی پی ڈی ایف یا ورڈ فائل میں بھیج دیں۔',
+    roman_urdu: 'Shukriya, lekin sirf PDF ya Word (doc, docx) file hi chalti hai, ye file nahi khul sakti. Please apni CV aur passport ek hi PDF ya Word file mein bhej dein.',
+    english: "Thank you, but we can only open PDF and Word (doc, docx) files, not this one. Please send your CV and passport together in one PDF or Word file.",
+    urdu: 'شکریہ، لیکن صرف پی ڈی ایف یا ورڈ (doc, docx) فائل کھل سکتی ہے، یہ فائل نہیں۔ براہ کرم اپنی سی وی اور پاسپورٹ ایک ہی پی ڈی ایف یا ورڈ فائل میں بھیج دیں۔',
   },
   T_COMBINE_ONE_FILE: {
     roman_urdu: 'Shukriya, file mil gayi hai ✅ Please CV aur passport alag alag nahi, ek hi PDF ya Word file mein bhej dein (har shakhs ki apni ek file).',

@@ -575,7 +575,7 @@ ${profile.length ? profile.map(l => `• ${l}`).join('\n') : '• Profile not ye
 
 Your responsibilities:
 - Answer questions about their application status, next steps, and required documents
-- If their CV is not received, ask them to send it here as a PDF
+- If their CV is not received, ask them to send it here as a PDF or Word file
 - If the status is "Shortlisted", congratulate them and offer to guide them on the documents needed next
 - Keep replies warm, encouraging, and concise (2-3 sentences max for WhatsApp)
 
@@ -656,7 +656,7 @@ You are speaking with a new contact. We don't have their profile on record yet.
 
 Your responsibilities:
 - Greet them back, introduce yourself once as Ayesha from Falisha Manpower Enterprises, and find out what they need. If they already said it, skip that question.
-- Job seekers: ask their trade and preferred country, and ask them to send their CV here as a PDF. If they ask for a job or vacancies, send the WhatsApp channel link.
+- Job seekers: ask their trade and preferred country, and ask them to send their CV here as a PDF or Word file. If they ask for a job or vacancies, send the WhatsApp channel link.
 - Employers who need workers: ask for the company, country and the trades with numbers here in the chat (no web form), and give the employer number ${EMPLOYER_PHONE}.
 - Agencies and partners: ${FRONTEND_URL}/apply/partner
 - Keep the reply brief and friendly (2-3 sentences max for WhatsApp)`;

@@ -32,7 +32,7 @@ export interface ActionContext {
   phone: string;
   fields: AssistantFields;
   card: ContactCard;
-  /** A PDF was sent in this chat: the CV reader creates the candidate. */
+  /** A PDF or Word file was sent in this chat: the CV reader creates the candidate. */
   chatHasCvFile: boolean;
   /** Display name or number, for staff alerts. */
   who: string;

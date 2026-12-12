@@ -831,6 +831,44 @@
       ]
     },
     {
+      "id": "W01", "title": "Sends a Word CV (roman urdu): never asked for a PDF",
+      "turns": [
+        { "burst": ["Salam, job chahiye saudi mein"], "expect": {"lang": ["roman_urdu"], "handoff": "no"} },
+        { "burst": ["[customer sent a Word file \"Imran CV.docx\"; the team's system reads CVs automatically]"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["passport"], "mustNotMatch": ["\\bpdf\\b", "پی ڈی ایف", "(cv|resume)[^.?!]{0,25}(dobara|again)", "kitne saal"]} }
+      ]
+    },
+    {
+      "id": "W02", "title": "Word CV as the first message (english)",
+      "turns": [
+        { "burst": ["[customer sent a Word file \"Resume_Kashif.doc\"; the team's system reads CVs automatically]", "This is my CV"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["countr"], "mustNotMatch": ["\\bpdf\\b", "پی ڈی ایف", "(cv|resume)[^.?!]{0,25}(dobara|again)", "years of experience|how many years"]} }
+      ]
+    },
+    {
+      "id": "W03", "title": "Word CV (urdu)",
+      "turns": [
+        { "burst": ["[customer sent a Word file \"cv.docx\"; the team's system reads CVs automatically]", "یہ میری سی وی ہے"], "expect": {"lang": ["urdu"], "handoff": "no", "mustNotMatch": ["\\bpdf\\b", "پی ڈی ایف", "(cv|resume)[^.?!]{0,25}(dobara|again)"]} }
+      ]
+    },
+    {
+      "id": "W04", "title": "Asks if a Word CV is fine (roman urdu)",
+      "turns": [
+        { "burst": ["cv word file mein hai, chalegi?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["\\bji\\b|chalegi|bhej"], "mustNotMatch": ["pdf (bana|mein|me|format)[^.?!]{0,20}(bhej|kar)", "sirf pdf"]} }
+      ]
+    },
+    {
+      "id": "W05", "title": "Registered candidate sends a Word CV: asked for the passport next",
+      "card": { "type": "candidate", "source": "record", "fields": { "name": "Adnan Khan", "candidate_code": "FL-12-26-040", "status": "Applied: profile review", "trade": "Welder", "documents_on_file": [], "next_document": "CV" } },
+      "turns": [
+        { "burst": ["[customer sent a Word file \"Updated CV.docx\"; the team's system reads CVs automatically]"], "expect": {"lang": ["roman_urdu", "english"], "handoff": "no", "mustNotMatch": ["\\bpdf\\b", "پی ڈی ایف", "(cv|resume)[^.?!]{0,25}(dobara|again)"]} }
+      ]
+    },
+    {
+      "id": "W06", "title": "Employer sends a demand letter in Word: no channel, no CV questions",
+      "turns": [
+        { "burst": ["We need 12 masons for our company in Doha", "[customer sent a Word file \"Demand Letter.docx\"; the team's system reads CVs automatically]"], "expect": {"lang": ["english"], "handoff": "any", "type": ["employer"], "mustMatch": ["03303333335"], "mustNotMatch": ["\\bpdf\\b", "your cv", "whatsapp\\.com/channel"]} }
+      ]
+    },
+    {
       "id": "V07", "title": "Registered candidate asks for vacancies",
       "card": {"type": "candidate", "source": "record", "fields": {"name": "Rashid Ali", "candidate_code": "FL-11-26-533", "status": "Applied: the team is reviewing the profile", "trade": "Welder", "preferred_country": "Qatar", "documents_on_file": ["CV", "Passport"]}},
       "turns": [

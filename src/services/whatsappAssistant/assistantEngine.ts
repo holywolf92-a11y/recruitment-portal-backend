@@ -115,7 +115,7 @@ export function messageForModel(m: StoredMessage): ChatTurn | null {
       const name = m.file_name ? ` "${m.file_name}"` : '';
       const event =
         kind === 'pdf' ? `[customer sent a PDF file${name}; the team's system reads CVs automatically]`
-        : kind === 'word' ? `[customer sent a Word file${name}; the system only reads CVs sent as PDF: if it is their CV, thank them and ask them kindly to send it as a PDF]`
+        : kind === 'word' ? `[customer sent a Word file${name}; the team's system reads CVs automatically]`
         : kind === 'image' ? '[customer sent a photo; it has not been read yet; it may be a document such as a CV, passport or CNIC, and the team will check it]'
         : kind === 'audio' ? '[customer sent a voice note; it could not be listened to and has no transcript]'
         : kind === 'video' ? '[customer sent a video]'

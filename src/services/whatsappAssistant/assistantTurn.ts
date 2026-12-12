@@ -32,7 +32,7 @@ import {
 import { runAssistantActions, type ActionOutcome } from './assistantActions';
 import { loadFacts } from './knowledge';
 import { officeStatus, pickReplyLanguage, type ReplyLanguage } from './language';
-import { fileKindOf } from './messages';
+import { cvReaderTakes, fileKindOf } from './messages';
 import { logAiDecision } from './decisionLog';
 import { contactTypeForPartnerType, contactTypeSignal, setConversationContactType } from './contactType';
 import type { AssistantContactType } from './replySchema';
@@ -194,10 +194,13 @@ async function prepareAssistantTurn(params: AssistantTurnParams, mode: 'shadow' 
     .filter((t) => t && !t.startsWith('['));
   const language = pickReplyLanguage(customerTexts, params.phone);
   const facts = await loadFacts(mode);
-  // Only PDFs are read by the CV reader (Word files and photos are not), so only a PDF means "it registers them".
-  const chatHasCvFile = all.some((m) => m.direction === 'inbound' && fileKindOf(m) === 'pdf');
-  // Photos, videos, Word files and unread voice notes need a person to look at them: leave the chat unread.
-  const burstNeedsStaffEyes = burstRows.some((m) => m.direction === 'inbound' && ['image', 'video', 'word', 'audio', 'other'].includes(String(fileKindOf(m))));
+  // PDF and Word CVs are read by the CV reader (photos are not), so such a file means "it registers them".
+  const chatHasCvFile = all.some((m) => m.direction === 'inbound' && cvReaderTakes(fileKindOf(m), card.type));
+  // Every other file (photos, videos, unread voice notes, an employer's Word file) needs a person to look at it: leave the chat unread.
+  const burstNeedsStaffEyes = burstRows.some((m) => {
+    const kind = m.direction === 'inbound' ? fileKindOf(m) : null;
+    return kind !== null && !cvReaderTakes(kind, card.type);
+  });
 
   const draft = await draftAssistantReply({
     apiKey,

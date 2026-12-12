@@ -77,7 +77,7 @@ export const BUILT_IN_FACTS: Fact[] = [
   {
     key: 'cv_contact',
     label: 'WHERE TO SEND THE CV',
-    body: `On WhatsApp: right here in this chat, ${CV_WHATSAPP} (the CV number). By email: ${CV_EMAIL}. ${answerExamples('cv_whatsapp')}`,
+    body: `On WhatsApp: right here in this chat, ${CV_WHATSAPP} (the CV number). By email: ${CV_EMAIL}. A PDF or a Word file (.docx, .doc, RTF) both work. ${answerExamples('cv_whatsapp')}`,
     status: 'approved',
     source: 'built_in',
   },

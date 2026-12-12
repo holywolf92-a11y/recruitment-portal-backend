@@ -9,6 +9,7 @@
 import { officeStatus, type OfficeStatus, type ReplyLanguage } from './language';
 import { assistantMode } from './assistantMode';
 import { routeAnswer } from './contactRouting';
+import { isWordFile } from '../wordCv';
 
 type Lang3 = 'roman_urdu' | 'urdu' | 'english';
 function lang3(lang: ReplyLanguage): Lang3 {
@@ -29,11 +30,22 @@ export function fileKindOf(message: { message_type?: string | null; mime_type?: 
   if (type === 'image' || mime.startsWith('image/')) return 'image';
   if (type === 'document' || mime) {
     if (mime === 'application/pdf' || name.endsWith('.pdf')) return 'pdf';
-    if (/\.(docx?|rtf|odt)$/.test(name) || /msword|wordprocessingml|rtf|opendocument\.text/.test(mime)) return 'word';
+    // Same test as the CV reader (.doc, .docx, RTF): an OpenDocument file is not read, so it stays 'other'.
+    if (isWordFile(name, mime)) return 'word';
     if (mime.startsWith('image/')) return 'image';
     return 'other';
   }
   return null;
+}
+
+/**
+ * The CV reader takes care of this file, so no person has to open it. It reads a Word file only
+ * when it is a CV; from anyone who is not looking for a job (an employer's demand letter, an
+ * agency's agreement) a Word file still needs staff.
+ */
+export function cvReaderTakes(kind: FileKind | null, contactType: string | null): boolean {
+  if (kind === 'pdf') return true;
+  return kind === 'word' && !['employer', 'agency', 'partner', 'other'].includes(String(contactType));
 }
 
 /** One file in a burst decides the wording, most useful first. */
@@ -43,26 +55,24 @@ export function mainFileKind(kinds: FileKind[]): FileKind | null {
   return null;
 }
 
+const CV_FILE_ACK: Record<Lang3, string> = {
+  roman_urdu: 'Shukriya, aapki file mil gayi hai ✅ Agar ye aapki CV hai to hamara system ise abhi process kar raha hai.',
+  english: 'Thank you, we have received your file ✅ If it is your CV, our system is processing it now.',
+  urdu: 'شکریہ، آپ کی فائل مل گئی ہے ✅ اگر یہ آپ کی سی وی ہے تو ہمارا سسٹم اسے ابھی پراسیس کر رہا ہے۔',
+};
+
 const FILE_ACK: Record<FileKind, Record<Lang3, string>> = {
-  pdf: {
-    roman_urdu: 'Shukriya, aapki file mil gayi hai ✅ Agar ye aapki CV hai to hamara system ise abhi process kar raha hai.',
-    english: 'Thank you, we have received your file ✅ If it is your CV, our system is processing it now.',
-    urdu: 'شکریہ، آپ کی فائل مل گئی ہے ✅ اگر یہ آپ کی سی وی ہے تو ہمارا سسٹم اسے ابھی پراسیس کر رہا ہے۔',
-  },
-  word: {
-    roman_urdu: 'Shukriya, aapki file mil gayi hai. Hamara system abhi sirf PDF wali CV khud parh sakta hai — agar ye aapki CV hai to please ise PDF bana kar bhej dein.',
-    english: 'Thank you, we have received your file. Our system can only read CVs in PDF format for now — if this is your CV, please send it as a PDF.',
-    urdu: 'شکریہ، آپ کی فائل مل گئی ہے۔ ہمارا سسٹم ابھی صرف پی ڈی ایف والی سی وی خود پڑھ سکتا ہے — اگر یہ آپ کی سی وی ہے تو براہ کرم اسے پی ڈی ایف بنا کر بھیج دیں۔',
-  },
+  pdf: CV_FILE_ACK,
+  word: CV_FILE_ACK,
   image: {
-    roman_urdu: 'Shukriya, aapki photo mil gayi hai. Agar ye aapki CV hai to please PDF file bhej dein, taa ke system ise khud parh sake.',
-    english: 'Thank you, we have received your photo. If it is your CV, please send it as a PDF file so our system can read it.',
-    urdu: 'شکریہ، آپ کی تصویر مل گئی ہے۔ اگر یہ آپ کی سی وی ہے تو براہ کرم پی ڈی ایف فائل بھیج دیں تاکہ سسٹم اسے خود پڑھ سکے۔',
+    roman_urdu: 'Shukriya, aapki photo mil gayi hai. Agar ye aapki CV hai to please PDF ya Word file bhej dein, taa ke system ise khud parh sake.',
+    english: 'Thank you, we have received your photo. If it is your CV, please send it as a PDF or Word file so our system can read it.',
+    urdu: 'شکریہ، آپ کی تصویر مل گئی ہے۔ اگر یہ آپ کی سی وی ہے تو براہ کرم پی ڈی ایف یا ورڈ فائل بھیج دیں تاکہ سسٹم اسے خود پڑھ سکے۔',
   },
   other: {
-    roman_urdu: 'Shukriya, aapki file mil gayi hai. Agar ye aapki CV hai to please PDF file bhej dein.',
-    english: 'Thank you, we have received your file. If it is your CV, please send it as a PDF file.',
-    urdu: 'شکریہ، آپ کی فائل مل گئی ہے۔ اگر یہ آپ کی سی وی ہے تو براہ کرم پی ڈی ایف فائل بھیج دیں۔',
+    roman_urdu: 'Shukriya, aapki file mil gayi hai. Agar ye aapki CV hai to please PDF ya Word file bhej dein.',
+    english: 'Thank you, we have received your file. If it is your CV, please send it as a PDF or Word file.',
+    urdu: 'شکریہ، آپ کی فائل مل گئی ہے۔ اگر یہ آپ کی سی وی ہے تو براہ کرم پی ڈی ایف یا ورڈ فائل بھیج دیں۔',
   },
   video: {
     roman_urdu: 'Shukriya, aapki video mil gayi hai. Koi sawal ho to please yahan likh kar bhej dein.',

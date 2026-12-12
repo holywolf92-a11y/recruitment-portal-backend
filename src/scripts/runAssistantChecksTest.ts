@@ -24,7 +24,7 @@ import { alreadySentIn, buildContextBlock, messageForModel, routeModule, type Co
 import { cardFromRecords } from '../services/whatsappAssistant/assistantTurn';
 import { assistantMode } from '../services/whatsappAssistant/assistantMode';
 import { actionHelpers } from '../services/whatsappAssistant/assistantActions';
-import { handoffNoticeText, officeOpensNote, passedOnNoticeText } from '../services/whatsappAssistant/messages';
+import { cvReaderTakes, fileAckText, fileKindOf, handoffNoticeText, officeOpensNote, passedOnNoticeText } from '../services/whatsappAssistant/messages';
 import { BUILT_IN_FACTS, factsForMode, factsText } from '../services/whatsappAssistant/knowledge';
 import { contactTypeSignal } from '../services/whatsappAssistant/contactType';
 import { countriesMentioned, experienceMentioned, toldInChat, toldInChatLine } from '../services/whatsappAssistant/toldInChat';
@@ -562,6 +562,28 @@ test('an employer asking about charges gets the employer number, not the landlin
   assert.ok(wrong.fired.includes('landline_to_employer') && wrong.missing === 'employer' && wrong.regenerate.length);
   const right = checkDraft(draftInput(output({ reply: 'For charges, please contact 03303333335.', contact_type: 'employer', intent: 'fees_or_payment' }), ask));
   assert.ok(!right.missing && !right.regenerate.length);
+});
+
+test('a Word CV is handled like a PDF: never "send it as a PDF"', () => {
+  const doc = (file_name: string, mime_type = '') => ({ message_type: 'document', mime_type, file_name });
+  for (const name of ['cv.docx', 'CV.DOC', 'resume.rtf']) assert.equal(fileKindOf(doc(name)), 'word', name);
+  assert.equal(fileKindOf(doc('cv', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')), 'word');
+  assert.equal(fileKindOf(doc('cv.pdf', 'application/pdf')), 'pdf');
+  // The CV reader does not read OpenDocument files.
+  assert.equal(fileKindOf(doc('cv.odt', 'application/vnd.oasis.opendocument.text')), 'other');
+
+  for (const lang of ['roman_urdu', 'english', 'urdu'] as const) {
+    assert.equal(fileAckText('word', lang), fileAckText('pdf', lang));
+    assert.ok(!/pdf|پی ڈی ایف/i.test(fileAckText('word', lang)), lang);
+  }
+  const seen = messageForModel({ id: '1', direction: 'inbound', body: '[document]', ...doc('cv.docx') } as any);
+  assert.match(String(seen?.content), /Word file "cv\.docx".*reads CVs automatically/);
+  assert.ok(!/PDF/.test(String(seen?.content)));
+
+  for (const type of [null, 'unknown', 'job_seeker', 'candidate']) assert.ok(cvReaderTakes('word', type), String(type));
+  // An employer's demand letter is not a CV: staff must still see it. PDFs stay as they were.
+  for (const type of ['employer', 'agency', 'partner', 'other']) assert.ok(!cvReaderTakes('word', type) && cvReaderTakes('pdf', type), type);
+  for (const kind of ['image', 'audio', 'video', 'other', null] as const) assert.ok(!cvReaderTakes(kind, 'candidate'), String(kind));
 });
 
 test('asking for our OEP number does not make the customer an agency', () => {

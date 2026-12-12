@@ -254,6 +254,7 @@ export async function processWhatsAppTurn(data: TurnJobData): Promise<{ status: 
         body,
         raw: { kind: 'file_ack', file_kind: kind },
         // A PDF goes to the CV pipeline; photos, voice notes and other files stay unread for staff.
+        // So does a Word file here: who is writing is not known yet, and only CVs are read.
         countsAsReply: kind === 'pdf',
       });
     } catch (err) {

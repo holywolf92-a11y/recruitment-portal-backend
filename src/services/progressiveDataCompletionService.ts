@@ -13,6 +13,8 @@
 import { supabaseAdminClient } from '../config/database';
 import { normalizeCNIC, normalizePassport, normalizePhoneForStorage } from './candidateService';
 import { CandidateMatcher } from './candidateMatcher';
+import { profileIsSomeoneElse } from './samePersonProfile';
+import { toPassportNumber } from '../utils/identityNumbers';
 import { clampCandidateText, flattenCandidateListField, isEmptyOrPlaceholderValue } from '../utils/candidateFieldFormat';
 
 // Excel Browser fields (the "bible" for missing data tracking)
@@ -176,8 +178,10 @@ export async function enrichCandidateData(
       });
     }
 
-    // Get current value
-    const currentValue = currentCandidate[field as keyof typeof currentCandidate];
+    // Get current value. `cnic` and `passport` are stored under another column name; read as
+    // written, they always looked empty and every new CV replaced the saved number.
+    const column = resolveCandidateColumn(field);
+    const currentValue = currentCandidate[column as keyof typeof currentCandidate];
 
     // Check if field is missing (NULL, empty string, or undefined)
     const placeholderCurrent =
@@ -187,10 +191,11 @@ export async function enrichCandidateData(
       currentValue === undefined ||
       currentValue === '' ||
       (typeof currentValue === 'string' && currentValue.trim() === '') ||
-      placeholderCurrent;
+      placeholderCurrent ||
+      (column === 'passport_normalized' && !toPassportNumber(currentValue));
 
     // Get current field source
-    const currentSource = currentFieldSources[field];
+    const currentSource = currentFieldSources[field] || currentFieldSources[column];
 
     // Priority check: Manual updates are never overwritten
     if (currentSource?.source === 'manual') {
@@ -357,10 +362,20 @@ export async function enrichCandidateData(
       }
     }
 
-    const { error: updateError } = await db
+    let { error: updateError } = await db
       .from('candidates')
       .update(updates)
       .eq('id', candidateId);
+
+    // An email can be on one live profile only. When somebody else already has it, save the rest.
+    if (updateError && updates.email && /candidates_email_unique/i.test(updateError.message)) {
+      console.warn(`[ProgressiveCompletion] Email is already on another profile; saving the other fields of ${candidateId}`);
+      delete updates.email;
+      delete mergedFieldSources.email;
+      updated.splice(updated.indexOf('email'), 1);
+      skipped.push('email');
+      ({ error: updateError } = await db.from('candidates').update(updates).eq('id', candidateId));
+    }
 
     if (updateError) {
       throw new Error(`Failed to update candidate: ${updateError.message}`);
@@ -776,6 +791,18 @@ export async function findExistingCandidate(
         `(matchedBy=${result.matchedBy})`
       );
     }
+    return null;
+  }
+
+  if (
+    (result.matchedBy === 'email' || result.matchedBy === 'phone') &&
+    (await profileIsSomeoneElse(result.candidateId, {
+      name: extractedData.name,
+      fatherName: extractedData.father_name,
+      dateOfBirth: extractedData.date_of_birth,
+      cnic: extractedData.cnic,
+    }))
+  ) {
     return null;
   }
 

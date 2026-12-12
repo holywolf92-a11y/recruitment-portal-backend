@@ -154,6 +154,68 @@ export function isSamePerson(person: PersonDetails, row: ProfileRow): SameBy | n
   return 'date_of_birth';
 }
 
+/** Name words that tell people apart: not titles, not very common family names, not initials. */
+function nameWords(name: string | null | undefined): string[] {
+  return String(name ?? '')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter((w) => w.length >= 3 && CandidateMatcher.isFullName(`mr ${w}`));
+}
+
+/** A name in Latin letters without digits: only those can be shown to differ. */
+function comparableName(name: string | null | undefined): boolean {
+  return /[a-z]{2}/i.test(String(name ?? '')) && !/\d/.test(String(name));
+}
+
+/** 1995-10-04 -> 1995-04-10: the same birthday written the American way. */
+function swapDayAndMonth(iso: string): string {
+  return iso.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$1-$3-$2');
+}
+
+/**
+ * The profile shares this person's email or phone but clearly belongs to somebody else. Friends,
+ * families and agents use one address for several people, and the second person's CV was put on the
+ * first one's profile (found 12 Dec 2026). A different name alone is not enough, because CVs get
+ * misread: an ID card number, birth date or father's name must disagree as well, and two of them
+ * when the names still share a word.
+ */
+export function isDifferentPerson(person: PersonDetails, row: Omit<ProfileRow, 'id' | 'user_id' | 'created_at'>): boolean {
+  // Without a name in the CV, a separate profile would only add another "Unknown"; a user name
+  // ("ach731325") or a name in another script cannot be compared.
+  if (!comparableName(person.name) || isPlaceholderName(person.name)) return false;
+  if (row.name && !isPlaceholderName(row.name) && !comparableName(row.name)) return false;
+  const named = !!row.name && !isPlaceholderName(row.name);
+  if (named && CandidateMatcher.namesAgree(person.name, row.name)) return false;
+
+  const cnicA = cnicKey(person.cnic);
+  const cnicB = cnicKey(row.cnic_normalized);
+  if (cnicA && cnicA === cnicB && !named) return false;
+  const dobA = CandidateMatcher.toIsoDate(person.dateOfBirth);
+  const dobB = CandidateMatcher.toIsoDate(row.date_of_birth);
+  const differences = [
+    !!cnicA && !!cnicB && !misreadOfSame(cnicA, cnicB),
+    !!dobA && !!dobB && dobA !== dobB && dobA !== swapDayAndMonth(dobB),
+    comparableName(person.fatherName) && comparableName(row.father_name) && !CandidateMatcher.namesAgree(person.fatherName, row.father_name),
+  ].filter(Boolean).length;
+
+  const theirs = new Set(nameWords(row.name));
+  const shareAWord = named && nameWords(person.name).some((w) => theirs.has(w));
+  return differences >= (shareAWord ? 2 : 1);
+}
+
+/** isDifferentPerson for a profile id. A failed lookup answers no, which keeps the match as it was. */
+export async function profileIsSomeoneElse(candidateId: string, person: PersonDetails): Promise<boolean> {
+  const { data, error } = await supabaseAdminClient()
+    .from('candidates')
+    .select('name, father_name, phone, email, date_of_birth, cnic_normalized, passport_normalized')
+    .eq('id', candidateId)
+    .maybeSingle();
+  if (error || !data) return false;
+  const different = isDifferentPerson(person, data as ProfileRow);
+  if (different) logger.info('Same email or phone, but a different person', { candidateId });
+  return different;
+}
+
 /** With several matching profiles, the one to keep adding to: has a login, then an ID number, then the oldest. */
 export function pickBestProfile(rows: ProfileRow[]): ProfileRow | null {
   const score = (r: ProfileRow) => (r.user_id ? 2 : 0) + (r.cnic_normalized || r.passport_normalized ? 1 : 0);

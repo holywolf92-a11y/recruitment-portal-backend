@@ -65,6 +65,8 @@ export class CandidateMatcher {
    * added or dropped. Only meaningful next to a matching phone, email or date of birth.
    */
   static namesAgree(a: string | null | undefined, b: string | null | undefined): boolean {
+    // Names in Arabic, Urdu or Japanese script have no letters left after normalizeName.
+    if (a && b && String(a).trim() && String(a).trim() === String(b).trim()) return true;
     const x = this.normalizeName(String(a ?? '')).trim();
     const y = this.normalizeName(String(b ?? '')).trim();
     if (!x || !y) return false;

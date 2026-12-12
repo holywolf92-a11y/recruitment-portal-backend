@@ -5,7 +5,7 @@ import { ParsingJobsService } from '../services/parsingJobsService';
 import { checkForDuplicates, createCandidate, CreateCandidateData, normalizePhoneE164 } from '../services/candidateService';
 import { CandidateMatcher } from '../services/candidateMatcher';
 import { checkDuplicateProfileForCv, type DuplicateProfileCheck } from '../services/duplicateProfileCheck';
-import { findSamePersonProfile, holdsOtherPeople, isInventedProfile, pickSiblingProfile } from '../services/samePersonProfile';
+import { findSamePersonProfile, profileIsSomeoneElse, holdsOtherPeople, isInventedProfile, pickSiblingProfile } from '../services/samePersonProfile';
 import { withCandidateMatchLock } from '../utils/candidateMatchLock';
 import { cleanParsedCandidate, isInventedPerson } from '../utils/parsedCvCleanup';
 import { convertWordToPdf, isWordFile, pdfNameOf, UnreadableWordFileError } from '../services/wordCv';
@@ -711,7 +711,19 @@ async function createCandidateFromParsedData(
         email: candidateData.email || null,
         phone: candidateData.phone || null,
       });
-      const preexistingId = samePerson?.id ?? (contactId ? await dropInventedProfile(contactId) : null);
+      const person = {
+        name: candidateData.name,
+        fatherName: candidateData.father_name,
+        dateOfBirth: candidateData.date_of_birth,
+        cnic: candidateData.cnic,
+      };
+      const someoneElse = !!contactId && (await profileIsSomeoneElse(contactId, person));
+      const preexistingId = samePerson?.id ?? (contactId && !someoneElse ? await dropInventedProfile(contactId) : null);
+      // The database keeps an email on one live profile only: this person is saved without it.
+      if (someoneElse && candidateData.email && (await findSingleCandidateIdByEmailOrPhone({ email: candidateData.email }))) {
+        console.log(`[CVParser] Email of attachment ${attachmentId} belongs to another person's profile; saving this one without it`);
+        candidateData.email = undefined;
+      }
       if (preexistingId) {
         const db = supabaseAdminClient();
         await assignInboxAttachmentCandidate(attachmentId, preexistingId);
@@ -736,7 +748,7 @@ async function createCandidateFromParsedData(
             email: candidateData.email || null,
             phone: candidateData.phone || null,
           });
-          if (fallbackId) {
+          if (fallbackId && !(await profileIsSomeoneElse(fallbackId, person))) {
             const db = supabaseAdminClient();
             await assignInboxAttachmentCandidate(attachmentId, fallbackId);
 

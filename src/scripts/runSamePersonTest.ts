@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { planMergeFields } from '../utils/mergeFields';
-import { findSamePersonProfile, holdsOtherPeople, isInventedProfile, isPlaceholderName, isSamePerson, phoneKey, pickBestProfile, pickSiblingProfile, type PersonDetails, type ProfileRow } from '../services/samePersonProfile';
+import { findSamePersonProfile, holdsOtherPeople, isDifferentPerson, isInventedProfile, isPlaceholderName, isSamePerson, phoneKey, pickBestProfile, pickSiblingProfile, type PersonDetails, type ProfileRow } from '../services/samePersonProfile';
 import { onlyEmptyFields } from '../services/extractionService';
 import { withCandidateMatchLock } from '../utils/candidateMatchLock';
 import { toCnicDigits, toPassportNumber } from '../utils/identityNumbers';
@@ -146,6 +146,65 @@ const cases: Array<[string, () => void | Promise<void>]> = [
     assert.equal(pickSiblingProfile('Kamran Akmal', []), null);
     assert.equal(isInventedProfile({ name: "string (the candidate's real name" }), true);
     assert.equal(isInventedProfile({ name: 'John Doerr' }), false);
+  }],
+  ['same email, clearly another person: never put on that profile', () => {
+    const differ = (person: PersonDetails, over: Partial<ProfileRow>) => isDifferentPerson(person, row(over));
+    const tariq = { name: 'Abdul Tariq', father_name: 'Ghulam Shabbir', date_of_birth: '1974-01-04', cnic_normalized: '3710502472839' };
+    assert.equal(differ({ name: 'Imran Hussain', fatherName: 'Muhammad Bashir', dateOfBirth: '1983-03-03' }, tariq), true);
+    assert.equal(differ({ name: 'Imran Hussain', dateOfBirth: '1983-03-03' }, tariq), true, 'one difference is enough when no name word is shared');
+    assert.equal(differ({ name: 'Imran Hussain' }, tariq), false, 'a name alone proves nothing: it may be misread');
+    assert.equal(differ({ name: 'Muhammad Tariq Mehmood', dateOfBirth: '1983-03-03' }, tariq), false, 'shared word: one difference is not enough');
+    assert.equal(differ({ name: 'Muhammad Tariq Mehmood', dateOfBirth: '1983-03-03', fatherName: 'Akram Butt' }, tariq), true);
+    assert.equal(differ({ name: 'Muhammad Khalid', dateOfBirth: '1983-03-03' }, { name: 'Muhammad Imran', date_of_birth: '1982-04-05' }), true, '"Muhammad" is not a shared name');
+    assert.equal(differ({ name: 'Tariq Abdul', dateOfBirth: '1983-03-03', fatherName: 'Akram Butt' }, tariq), false, 'the same name is the same person here');
+    assert.equal(differ({ name: 'Elnur Gahramanov', dateOfBirth: '1990-06-08' }, { name: 'Unknown', date_of_birth: '2004-02-15' }), true);
+    assert.equal(differ({ name: 'Elnur Gahramanov' }, { name: 'Unknown' }), false, 'a nameless profile gets its name');
+    assert.equal(differ({ name: null, dateOfBirth: '1990-06-08' }, tariq), false, 'a CV without a name stays with the profile');
+    assert.equal(differ({ name: 'ach731325', dateOfBirth: '1990-06-08' }, tariq), false, 'a user name is not a name');
+    assert.equal(differ({ name: 'Imran Hussain', dateOfBirth: '1974-04-01' }, tariq), false, 'day and month swapped');
+    const abrar = { name: '\u0627\u0628\u0631\u0627\u0631 \u0644\u062d\u0633\u0646', father_name: '\u0639\u0628\u062f' };
+    assert.equal(differ({ name: abrar.name, fatherName: abrar.father_name, dateOfBirth: '1990-06-08' }, { ...abrar, date_of_birth: '1992-01-05' }), false, 'the same name in Arabic script');
+    assert.equal(differ({ name: 'Abrar Ul Hassan', dateOfBirth: '1990-06-08' }, { ...abrar, date_of_birth: '1992-01-05' }), false, 'two scripts cannot be compared');
+  }],
+  ['a CV fills empty fields only: saved CNIC and passport stay, a word saved as passport is replaced', async () => {
+    const saved: Record<string, any> = {
+      id: 'p1', name: 'Abdul Tariq', email: null, phone: null, religion: null, cnic_normalized: '3710502472839', passport_normalized: 'E58671470', field_sources: {},
+    };
+    const incoming = { name: 'Imran Hussain', cnic: '37105-0230870-5', passport: 'AB9876543', email: 'shared@mail.com', phone: '03345642425' };
+    const enrich = async (profile: Record<string, any>, emailTaken = false) => {
+      const writes: Record<string, any>[] = [];
+      const realFetch = globalThis.fetch;
+      process.env.SUPABASE_URL ||= 'http://localhost:1';
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||= 'test';
+      globalThis.fetch = (async (url: any, init: any) => {
+        const reply = (status: number, body: unknown) => new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+        if (!String(url).includes('/candidates')) return reply(201, []);
+        if (init?.method !== 'PATCH') return reply(200, [profile]);
+        const body = JSON.parse(init.body);
+        writes.push(body);
+        return emailTaken && body.email
+          ? reply(409, { code: '23505', message: 'duplicate key value violates unique constraint "candidates_email_unique_active"' })
+          : reply(204, null);
+      }) as typeof fetch;
+      try {
+        const { enrichCandidateData } = await import('../services/progressiveDataCompletionService');
+        return { writes, result: await enrichCandidateData('p1', incoming, 'cv') };
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    };
+    const kept = await enrich(saved);
+    assert.equal('cnic_normalized' in kept.writes[0], false, 'saved CNIC must stay');
+    assert.equal('passport_normalized' in kept.writes[0], false, 'saved passport must stay');
+    assert.equal(kept.writes[0].phone, '+923345642425');
+    const empty = await enrich({ ...saved, cnic_normalized: null, passport_normalized: 'AVAILABLE' });
+    assert.equal(empty.writes[0].cnic_normalized, '3710502308705');
+    assert.equal(empty.writes[0].passport_normalized, 'AB9876543');
+    const taken = await enrich(saved, true);
+    assert.equal(taken.writes.length, 2, 'the rest is saved when the email belongs to another profile');
+    assert.equal('email' in taken.writes[1], false);
+    assert.equal(taken.writes[1].phone, '+923345642425');
+    assert.equal(taken.result.updated.includes('email'), false);
   }],
   ['merging: the kept profile only takes what it is missing', () => {
     const photo = { profile_photo_url: 'a', profile_photo_bucket: 'b', profile_photo_path: 'c' };

@@ -98,7 +98,7 @@ export const BUILT_IN_FACTS: Fact[] = [
   {
     key: 'vacancies',
     label: 'VACANCIES',
-    body: `Job seekers and candidates who ask for a job, vacancies or openings get the WhatsApp channel link: ${VACANCY_CHANNEL_URL} . Candidates only: never send it to an employer.`,
+    body: `Everyone looking for a job gets the WhatsApp channel link for vacancies: ${VACANCY_CHANNEL_URL} . Candidates only: never send it to an employer.`,
     status: 'approved',
     source: 'built_in',
   },

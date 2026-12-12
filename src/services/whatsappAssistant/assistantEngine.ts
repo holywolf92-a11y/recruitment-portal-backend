@@ -17,8 +17,8 @@ import type { OfficeStatus, ReplyLanguage } from './language';
 import { estimateCostUsd } from './decisionLog';
 import { toldInChat, toldInChatLine } from './toldInChat';
 import { ageAdviceForTurn, ageAdviceLine, ageLimitText } from './ageRules';
-import { asksForCvFile, gateText, mentionsCvFile, oneFileRuleApplies, withIntro, type GateResult } from './fileGate';
-import { ASKS_FEES_RE, asksForVacancies, routeAnswer, VACANCY_CHANNEL_URL } from './contactRouting';
+import { asksForCvFile, completeFileAnswer, gateText, mentionsCvFile, oneFileRuleApplies, withIntro, type GateResult } from './fileGate';
+import { ASKS_FEES_RE, channelLinkDue, routeAnswer, VACANCY_CHANNEL_URL, type ChannelLinkDue } from './contactRouting';
 
 export const DEFAULT_ASSISTANT_MODEL = 'gpt-6-luna';
 export const DEFAULT_ASSISTANT_FALLBACK_MODEL = 'gpt-4o-mini';
@@ -198,13 +198,14 @@ export interface ContextInput {
 /** An assistant message that already introduced itself (as Ayesha, or the old "AI assistant" line). */
 export const INTRO_RE = /\bAyesha\b|\bAisha\b|عائشہ|عائشة|\bAI\b[^.\n]{0,25}(assistant|assistent)|AI اسسٹنٹ|اے آئی|مساعدة? (افتراضي|افتراضية|ذكي|ذكية)/i;
 
-export function buildContextBlock(input: ContextInput & { introduced?: boolean; toldLine?: string | null; ageLine?: string | null; sendVacancies?: boolean; fileAnswer?: string | null; fileAsked?: boolean }): string {
+export function buildContextBlock(input: ContextInput & { introduced?: boolean; toldLine?: string | null; ageLine?: string | null; channelLink?: ChannelLinkDue | null; fileAnswer?: string | null; fileAsked?: boolean }): string {
   return [
     `# REPLY LANGUAGE: ${input.language} (detected from the customer's latest message; use it)`,
     `# INTRODUCED: ${input.introduced ? 'yes, you already introduced yourself in this chat; do not do it again' : 'not yet in this chat'}`,
     ...(input.toldLine ? [`# THE CUSTOMER ALREADY TOLD YOU: ${input.toldLine}`] : []),
     ...(input.ageLine ? [`# THE CUSTOMER'S AGE: ${input.ageLine}`] : []),
-    ...(input.sendVacancies ? [`# ASKED FOR A JOB: yes, and the channel link is not sent yet: if this is a job seeker, include the VACANCIES channel link in this reply, as its own sentence, like: "${routeAnswer('vacancies', input.language)}"`] : []),
+    ...(input.channelLink === 'asked' ? [`# CHANNEL LINK: they are asking for a job. If this is a job seeker, include the VACANCIES channel link in this reply (again, if it was sent earlier), as its own sentence, like: "${routeAnswer('vacancies', input.language)}"`] : []),
+    ...(input.channelLink === 'first' ? [`# CHANNEL LINK: not sent in this chat yet. If this person is looking for a job (they give a trade or a country, want to apply or register, or talk about a job), include it in this reply as its own sentence, like: "${routeAnswer('vacancies', input.language)}" Leave it out when they only ask for a number, an address, fees, a visa or news about their own case, or report a problem.`] : []),
     ...(input.fileAnswer ? [`# FILE JUST SENT: code has checked it. Put this in your reply, nearly word for word: "${input.fileAnswer}" Also answer the rest of their message. Say nothing else about files or documents.`] : []),
     ...(input.fileAsked ? ['# FILE ALREADY ASKED FOR: you have asked for the CV and passport file in this chat. Do not ask for it again, unless they now ask about the CV, the passport, a photo or the file.'] : []),
     `# ALREADY SENT IN THIS CHAT: ${input.alreadySent.length ? input.alreadySent.join(' ') : 'nothing yet'} (do not send these again unless asked)`,
@@ -363,10 +364,11 @@ export async function draftAssistantReply(input: DraftInput): Promise<DraftResul
   // Age limits are for people who want to go abroad, not for an employer describing workers.
   const aboutThemselves = !input.card.type || !['employer', 'agency', 'partner', 'staff'].includes(input.card.type);
   const age = aboutThemselves ? ageAdviceForTurn(burstText, customerSaid) : null;
-  const sendVacancies = aboutThemselves && age?.kind !== 'outside' && asksForVacancies(burstText) && !input.alreadySent.includes(VACANCY_CHANNEL_URL);
+  const due = channelLinkDue(burstText, input.history.filter((t) => t.role === 'assistant').map((t) => t.content));
+  const channelLink = !aboutThemselves || age?.kind === 'outside' || input.fileAnswer?.includes(VACANCY_CHANNEL_URL) || (due === 'first' && input.moduleId === 'after_human') ? null : due;
   const oneFileRule = oneFileRuleApplies(input.card.type, input.moduleId === 'after_human');
   const fileAsked = oneFileRule && !input.fileAnswer && !mentionsCvFile(burstText) && input.history.some((t) => t.role === 'assistant' && asksForCvFile(t.content));
-  const context = buildContextBlock({ ...input, introduced, toldLine: toldInChatLine(toldInChat(customerSaid)), ageLine: age ? ageAdviceLine(age, input.language) : null, sendVacancies, fileAsked });
+  const context = buildContextBlock({ ...input, introduced, toldLine: toldInChatLine(toldInChat(customerSaid)), ageLine: age ? ageAdviceLine(age, input.language) : null, channelLink, fileAsked });
   const messages: Array<{ role: string; content: string }> = [
     { role: 'system', content: CORE_PROMPT },
     { role: 'system', content: context },
@@ -425,6 +427,7 @@ export async function draftAssistantReply(input: DraftInput): Promise<DraftResul
       age,
       oneFileRule,
       fileAsked,
+      channelLink,
     });
     checks.push(...check.fired.map((c) => (pass ? `retry:${c}` : c)));
     if (!check.regenerate.length || pass === 1) break;
@@ -510,6 +513,12 @@ export async function draftAssistantReply(input: DraftInput): Promise<DraftResul
   if (output && !handoff.needed && typeNow === 'employer' && ASKS_FEES_RE.test(burstText)) {
     handoff = { needed: true, reason: 'employer_commercial', urgency: 'normal', note: handoff.note || 'Employer asked about charges.' };
     checks.push('employer_handoff_added');
+  }
+
+  if (output && reply && input.fileAnswer && typeNow !== 'employer' && typeNow !== 'agency' && handoff.urgency !== 'urgent') {
+    const complete = completeFileAnswer(reply, input.fileAnswer, input.language);
+    if (complete !== reply) checks.push('file_answer_added');
+    reply = complete;
   }
 
   // Unpaid wages or a passport kept by the company: never depends on the AI remembering to alert staff.

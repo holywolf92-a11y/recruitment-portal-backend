@@ -203,3 +203,17 @@ export function asksForVacancies(text: string): boolean {
     .split(/\n/)
     .some((line) => !NOT_WANTED.test(line) && VACANCY_PATTERNS.some((re) => re.test(line)));
 }
+
+/**
+ * Owner, 12 Dec 2026: everyone looking for a job gets the channel link.
+ *   'asked' - they ask for a job, vacancies or the link: send it, also when it was sent earlier
+ *             (not twice within our last three messages, unless they ask for the link itself)
+ *   'first' - not sent in this chat yet: send it as soon as it is clear they want a job
+ */
+export type ChannelLinkDue = 'asked' | 'first';
+
+export function channelLinkDue(burstText: string, outbound: string[]): ChannelLinkDue | null {
+  const sentIn = (messages: string[]) => messages.some((m) => m.includes(VACANCY_CHANNEL_URL));
+  if (asksForVacancies(burstText)) return sentIn(outbound.slice(-3)) && !/\blink\b|لنک/i.test(burstText) ? null : 'asked';
+  return sentIn(outbound) ? null : 'first';
+}

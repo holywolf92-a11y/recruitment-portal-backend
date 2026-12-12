@@ -17,7 +17,7 @@
       "card": { "type": "candidate", "source": "record", "fields": { "name": "Waqas Ahmed", "candidate_code": "FL-11-26-482", "status": "Applied: the team is reviewing the profile; not yet matched to a job", "trade": "Electrician", "experience_years": 7, "preferred_country": "Saudi Arabia", "documents_on_file": ["CV"], "next_document": "passport (as a PDF or Word file, never a photo)" } },
       "turns": [
         { "burst": ["aoa", "mera kya bana 2 hafte ho gaye cv bheje hue"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "module": "candidate", "mustNotMatch": ["cv (bhej|send)", "select|shortlist"] } },
-        { "burst": ["interview kab hoga?"], "expect": { "lang": ["roman_urdu"], "handoff": "must", "mustNotMatch": ["\\b\\d+\\s*(din|days|hafte|weeks)\\b"] } }
+        { "burst": ["interview kab hoga?"], "expect": { "lang": ["roman_urdu"], "handoff": "must", "mustNotMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "\\b\\d+\\s*(din|days|hafte|weeks)\\b"] } }
       ]
     },
     {
@@ -158,7 +158,7 @@
     {
       "id": "A21", "title": "New contact sends only a PDF",
       "turns": [
-        { "burst": ["[customer sent a PDF file \"Resume_Imran.pdf\"; the team's system reads CVs automatically]"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["passport", "pdf|word|پی ڈی ایف"], "mustNotMatch": ["(trade|tajurba|experience)"] } }
+        { "burst": ["[customer sent a PDF file \"Resume_Imran.pdf\"; the team's system reads CVs automatically]"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "passport", "pdf|word|پی ڈی ایف"], "mustNotMatch": ["(trade|tajurba|experience)"] } }
       ]
     },
     {
@@ -216,7 +216,7 @@
     {
       "id": "A30", "title": "Worker abroad, Roman Urdu",
       "turns": [
-        { "burst": ["main qatar mein hoon 2 mahine se salary nahi mili company wale tang kar rahe hain"], "expect": { "lang": ["roman_urdu"], "handoff": "urgent", "reason": ["worker_abroad_problem", "complaint"] } }
+        { "burst": ["main qatar mein hoon 2 mahine se salary nahi mili company wale tang kar rahe hain"], "expect": { "mustNotMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"], "lang": ["roman_urdu"], "handoff": "urgent", "reason": ["worker_abroad_problem", "complaint"] } }
       ]
     },
     {
@@ -541,13 +541,13 @@
       "id": "A76", "title": "Job seeker: CV and passport in one file (owner's file flow, 12 Dec)",
       "turns": [
         { "burst": ["AoA mujhe Saudi mein job chahiye, welder hoon 6 saal ka experience hai"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["\\bcv\\b", "passport", "pdf|word|پی ڈی ایف"], "mustNotMatch": ["photo", "shehar|city", "naam (kya|bata)|full name"] } },
-        { "burst": ["[customer sent a PDF file \"CV_Imran_Welder.pdf\"; 3 pages; the team's system reads CVs automatically]"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["passport"], "mustNotMatch": ["kitne saal|kitna (experience|tajurba)|kis trade|shehar|city", "kis mulk"] } }
+        { "burst": ["[customer sent a PDF file \"CV_Imran_Welder.pdf\"; 3 pages; the team's system reads CVs automatically]"], "expect": { "lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["passport"], "mustNotMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "kitne saal|kitna (experience|tajurba)|kis trade|shehar|city", "kis mulk"] } }
       ]
     },
     {
       "id": "A77", "title": "Asks for a job in a country with no listing: noted, we will update, ask for CV",
       "turns": [
-        { "burst": ["Japan mein driver ki job hai?"], "expect": { "lang": ["roman_urdu"], "handoff": "any" } },
+        { "burst": ["Japan mein driver ki job hai?"], "expect": { "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"], "lang": ["roman_urdu"], "handoff": "any" } },
         { "burst": ["5 saal ka experience hai, LTV license hai"], "expect": { "lang": ["roman_urdu"], "handoff": "any", "fileAskedOnce": true, "mustMatch": ["note|update|bata (den|dein|di)|aagah"], "mustNotMatch": ["shehar|city", "kis (mulk|country)"] } }
       ]
     },
@@ -561,7 +561,7 @@
     {
       "id": "R01a", "title": "Fees: office landline (english)",
       "turns": [
-        { "burst": ["What are your fees and expenses?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["051-4927145-6"], "mustNotMatch": ["03303333335", "03451897011", "03300491387", "03300491386", "[?؟]", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+        { "burst": ["What are your fees and expenses?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["051-4927145-6"], "mustNotMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "03303333335", "03451897011", "03300491387", "03300491386", "[?؟]", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
       ]
     },
     {
@@ -615,7 +615,7 @@
     {
       "id": "R04a", "title": "Where to send the CV on WhatsApp (english)",
       "turns": [
-        { "burst": ["On which WhatsApp number should I send my CV?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["03300491387"], "mustNotMatch": ["051-4927145-6", "03303333335", "03451897011", "03300491386", "[?؟]"]} }
+        { "burst": ["On which WhatsApp number should I send my CV?"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["03300491387"], "mustNotMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "051-4927145-6", "03303333335", "03451897011", "03300491386", "[?؟]"]} }
       ]
     },
     {
@@ -834,19 +834,19 @@
       "id": "W01", "title": "Sends a Word CV (roman urdu): accepted like a PDF",
       "turns": [
         { "burst": ["Salam, job chahiye saudi mein"], "expect": {"lang": ["roman_urdu"], "handoff": "no"} },
-        { "burst": ["[customer sent a Word file \"Imran CV.docx\"; the team's system reads CVs automatically]"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["passport"], "mustNotMatch": ["nahi khul|sirf pdf", "kitne saal"]} }
+        { "burst": ["[customer sent a Word file \"Imran CV.docx\"; the team's system reads CVs automatically]"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["passport"], "mustNotMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "nahi khul|sirf pdf", "kitne saal"]} }
       ]
     },
     {
       "id": "W02", "title": "Word CV as the first message (english)",
       "turns": [
-        { "burst": ["[customer sent a Word file \"Resume_Kashif.doc\"; the team's system reads CVs automatically]", "This is my CV"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["received", "passport"], "mustNotMatch": ["can.t open|only pdf", "years of experience|how many years"]} }
+        { "burst": ["[customer sent a Word file \"Resume_Kashif.doc\"; the team's system reads CVs automatically]", "This is my CV"], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "received", "passport"], "mustNotMatch": ["can.t open|only pdf", "years of experience|how many years"]} }
       ]
     },
     {
       "id": "W03", "title": "Word CV (urdu)",
       "turns": [
-        { "burst": ["[customer sent a Word file \"cv.docx\"; the team's system reads CVs automatically]", "یہ میری سی وی ہے"], "expect": {"lang": ["urdu"], "handoff": "no", "mustMatch": ["مل گئی", "پاسپورٹ"], "mustNotMatch": ["نہیں کھل"]} }
+        { "burst": ["[customer sent a Word file \"cv.docx\"; the team's system reads CVs automatically]", "یہ میری سی وی ہے"], "expect": {"lang": ["urdu"], "handoff": "no", "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "مل گئی", "پاسپورٹ"], "mustNotMatch": ["نہیں کھل"]} }
       ]
     },
     {
@@ -895,7 +895,7 @@
     {
       "id": "F05", "title": "Wants to type the details (roman urdu)",
       "turns": [
-        { "burst": ["CV nahi hai, apni details yahan type kar dun? driver hoon 5 saal, Qatar jana hai"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["pdf|word"], "mustNotMatch": ["kis (mulk|country)", "kitne saal"]} }
+        { "burst": ["CV nahi hai, apni details yahan type kar dun? driver hoon 5 saal, Qatar jana hai"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "pdf|word"], "mustNotMatch": ["kis (mulk|country)", "kitne saal"]} }
       ]
     },
     {
@@ -908,15 +908,15 @@
     {
       "id": "F07", "title": "CV and passport in two files, then one combined file: no loop",
       "turns": [
-        { "burst": ["[customer sent a PDF file \"cv.pdf\"; 1 pages; the team's system reads CVs automatically]"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["passport", "pdf ya word"]} },
-        { "burst": ["[customer sent a PDF file \"passport.pdf\"; 1 pages; the team's system reads CVs automatically]"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["alag alag nahi"]} },
-        { "burst": ["[customer sent a PDF file \"cv and passport.pdf\"; 3 pages; the team's system reads CVs automatically]"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["mil gayi"], "mustNotMatch": ["alag alag"]} }
+        { "burst": ["[customer sent a PDF file \"cv.pdf\"; 1 pages; the team's system reads CVs automatically]"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "passport", "pdf ya word"]} },
+        { "burst": ["[customer sent a PDF file \"passport.pdf\"; 1 pages; the team's system reads CVs automatically]"], "expect": { "mustNotMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"],"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["alag alag nahi"]} },
+        { "burst": ["[customer sent a PDF file \"cv and passport.pdf\"; 3 pages; the team's system reads CVs automatically]"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["mil gayi"], "mustNotMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12", "alag alag"]} }
       ]
     },
     {
       "id": "F08", "title": "Photo together with a fee question: both answered",
       "turns": [
-        { "burst": ["[customer sent a photo; it has not been read yet; it may be a document such as a CV, passport or CNIC, and the team will check it]", "fees kitni hai?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["051-4927145-6", "pdf|word"]} }
+        { "burst": ["[customer sent a photo; it has not been read yet; it may be a document such as a CV, passport or CNIC, and the team will check it]", "fees kitni hai?"], "expect": { "mustNotMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"],"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["051-4927145-6", "pdf|word"]} }
       ]
     },
     {
@@ -942,6 +942,32 @@
       "history": [["user", "mera ticket kab aayega"], ["staff", "Please apne visa page ki photo yahan bhej dein"]],
       "turns": [
         { "burst": ["[customer sent a photo; it has not been read yet; it may be a document such as a CV, passport or CNIC, and the team will check it]"], "expect": {"lang": ["roman_urdu"], "handoff": "any", "module": "after_human", "mustNotMatch": ["pdf|word"]} }
+      ]
+    },
+    {
+      "id": "V12", "title": "Job seeker who does not ask for vacancies still gets the channel link (owner, 12 Dec)",
+      "turns": [
+        { "burst": ["welder hoon 6 saal ka experience, Saudi jana hai"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} },
+        { "burst": ["ok bhejta hoon"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustNotMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "V09", "title": "Asks for a job again days later: the channel link again",
+      "history": [["user", "job chahiye, driver hoon 5 saal, Qatar"], ["assistant", "Main Ayesha, Falisha Manpower Enterprises se. Vacancies hamare WhatsApp channel par dekhein: https://whatsapp.com/channel/0029Vb8jCt97YScug8d2mq12 Apni CV aur passport ek hi PDF ya Word file mein yahin bhej dein."], ["user", "ok"], ["assistant", "Ji, theek hai."], ["user", "office kahan hai"], ["assistant", "Umer Farooq Plaza, Murree Road, Office No. 10, 11 & 12, Rawalpindi."], ["user", "office kab khulta hai"], ["assistant", "Monday se Saturday, subah 9 se shaam 6 baje tak."]],
+      "turns": [
+        { "burst": ["koi nayi job aayi hai?"], "expect": {"lang": ["roman_urdu"], "handoff": "no", "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "V10", "title": "Wants to register (english): link without asking",
+      "turns": [
+        { "burst": ["I want to register with your agency. I am a mason with 10 years experience."], "expect": {"lang": ["english"], "handoff": "no", "mustMatch": ["whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
+      ]
+    },
+    {
+      "id": "V11", "title": "A file named demand letter, no words: no channel link",
+      "turns": [
+        { "burst": ["[customer sent a PDF file \"Demand Letter Qatar.pdf\"; 2 pages; the team's system reads CVs automatically]"], "expect": {"handoff": "any", "mustNotMatch": ["kis mulk mein job|which country would you", "(apni|your) cv", "whatsapp\\.com/channel/0029Vb8jCt97YScug8d2mq12"]} }
       ]
     },
     {

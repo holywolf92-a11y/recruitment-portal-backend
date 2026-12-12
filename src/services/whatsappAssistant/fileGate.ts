@@ -18,7 +18,8 @@
  */
 import zlib from 'zlib';
 import AdmZip from 'adm-zip';
-import { ASKS_FEES_RE, asksForVacancies } from './contactRouting';
+import { ageAdvice, ageStated } from './ageRules';
+import { ASKS_FEES_RE, asksForVacancies, channelLinkDue, routeAnswer, VACANCY_CHANNEL_URL } from './contactRouting';
 import type { ReplyLanguage } from './language';
 import { fileAckText, type FileKind } from './messages';
 import { countriesMentioned } from './toldInChat';
@@ -221,6 +222,9 @@ function askedForPhoto(outbound: string[]): boolean {
 
 export interface GateInput {
   files: GateFile[];
+  fileNames: string[];
+  /** Everything the customer typed in this chat. */
+  customerSaid: string;
   /** What the customer typed in the same burst (captions too). */
   texts: string[];
   /** A readable PDF or Word file came earlier in this chat. */
@@ -246,8 +250,23 @@ export interface GateResult {
   staffShouldLook: boolean;
 }
 
+/** An employer's or agency's paper ('Demand Letter.pdf'): no CV replies, no vacancies channel; staff open it. */
+const BUSINESS_FILE = /demand|requirement|quotation|invoice|agreement|contract|compan(y|ies)|job ?(order|description)|power ?of ?attorney|\bpoa\b|vacanc|proposal/i;
+
+export function looksLikeBusinessFile(fileName: string): boolean {
+  return BUSINESS_FILE.test(fileName.replace(/[_-]+/g, ' '));
+}
+
+/** Whoever sends a CV is looking for a job and gets the channel link, unless their age is outside the limit. */
+function channelLine(i: GateInput, template: GateTemplate): string {
+  if (!['T_FILE_RECEIVED', 'T_CHECK_PASSPORT', 'T_COMBINE_ONE_FILE'].includes(template)) return '';
+  const age = ageStated(i.customerSaid);
+  if (age !== null && ageAdvice(age, countriesMentioned(i.customerSaid)).kind === 'outside') return '';
+  return channelLinkDue(i.texts.join('\n'), i.outbound) ? `\n${routeAnswer('vacancies', i.language)}` : '';
+}
+
 export function runFileGate(i: GateInput): GateResult | null {
-  if (!oneFileRuleApplies(i.contactType, i.staffSpokeLast)) return null;
+  if (!oneFileRuleApplies(i.contactType, i.staffSpokeLast) || i.fileNames.some(looksLikeBusinessFile)) return null;
   const onFile = (re: RegExp) => i.documentsOnFile.some((d) => re.test(d));
   const cvOnFile = onFile(/^cv$/i);
   const said = (texts: Record<Lang3, string>) => i.outbound.some((m) => Object.values(texts).some((t) => m.includes(t)));
@@ -265,6 +284,7 @@ export function runFileGate(i: GateInput): GateResult | null {
   if ((template === 'T_REJECT_IMAGE' || template === 'T_REJECT_FORMAT') && ABOUT_A_PROBLEM.test(words) && !CV_WORD.test(words)) return null;
   let answer = gateText(template, i.language, { cvOnFile });
   if (template === 'T_FILE_RECEIVED' && !i.countryKnown) answer = `${answer} ${ASK_COUNTRY[lang3(i.language)]}`;
+  answer += channelLine(i, template);
   return {
     template,
     answer,
@@ -298,4 +318,11 @@ export function asksForCvFile(reply: string): boolean {
 /** The customer is talking about the CV, the passport or how to send them. */
 export function mentionsCvFile(text: string): boolean {
   return FILE_WORDS.test(text) || /\b(scan|bhej|bhejun|send|email|upload|apply|registration|register)\b|بھیج/i.test(text);
+}
+
+/** The AI answered the customer's words but left out the file, or the channel link that came with it. */
+export function completeFileAnswer(reply: string, fileAnswer: string, lang: ReplyLanguage): string {
+  if (!FILE_WORDS.test(reply) && !/\bvoice\b|وائس|آواز/i.test(reply)) return `${reply}\n${fileAnswer}`;
+  if (fileAnswer.includes(VACANCY_CHANNEL_URL) && !reply.includes(VACANCY_CHANNEL_URL)) return `${reply}\n${routeAnswer('vacancies', lang)}`;
+  return reply;
 }

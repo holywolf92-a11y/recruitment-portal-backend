@@ -26,7 +26,7 @@ import { cardFromRecords } from '../services/whatsappAssistant/assistantTurn';
 import { assistantMode } from '../services/whatsappAssistant/assistantMode';
 import { actionHelpers } from '../services/whatsappAssistant/assistantActions';
 import zlib from 'node:zlib';
-import { acceptsWithoutFile, asksForCvFile, gateText, inspectFile, onlyAboutTheFile, pdfPageCount, realFileType, runFileGate, type GateFile, type GateInput } from '../services/whatsappAssistant/fileGate';
+import { acceptsWithoutFile, asksForCvFile, completeFileAnswer, gateText, inspectFile, onlyAboutTheFile, pdfPageCount, realFileType, runFileGate, type GateFile, type GateInput } from '../services/whatsappAssistant/fileGate';
 import { cvReaderTakes, fileAckText, fileKindOf, handoffNoticeText, officeOpensNote, passedOnNoticeText } from '../services/whatsappAssistant/messages';
 import { BUILT_IN_FACTS, factsForMode, factsText } from '../services/whatsappAssistant/knowledge';
 import { contactTypeSignal } from '../services/whatsappAssistant/contactType';
@@ -44,6 +44,7 @@ import {
   routeAnswer,
   SAUDI_SERVICES_PHONE,
   VACANCY_CHANNEL_URL,
+  channelLinkDue,
   writeNumbersExactly,
 } from '../services/whatsappAssistant/contactRouting';
 
@@ -547,9 +548,18 @@ test('vacancies: candidates get the channel, employers never do', () => {
   for (const said of ['mujhe ab job nahi chahiye', 'electrician hoon 5 saal ka experience hai', 'office kahan hai', 'I am not looking for a job', 'mera status kya hai']) assert.ok(!asksForVacancies(said), said);
 
   const ask = output({ reply: 'Ji, aap kis trade mein kaam karte hain?', contact_type: 'job_seeker', intent: 'job_search' });
-  assert.equal(checkDraft(draftInput(ask, { burstText: 'koi job hai?' })).missing, 'vacancies');
-  assert.equal(checkDraft(draftInput(ask, { burstText: 'koi job hai?', alreadySent: [VACANCY_CHANNEL_URL] })).missing, null);
-  assert.equal(checkDraft(draftInput(ask, { burstText: 'electrician hoon 5 saal' })).missing, null);
+  assert.equal(checkDraft(draftInput(ask, { burstText: 'koi job hai?', channelLink: 'asked' })).missing, 'vacancies');
+  assert.equal(checkDraft(draftInput(ask, { burstText: 'electrician hoon 5 saal', channelLink: 'first' })).missing, 'vacancies');
+  assert.equal(checkDraft(draftInput(ask, { burstText: 'electrician hoon 5 saal', channelLink: null })).missing, null);
+  assert.equal(checkDraft(draftInput(output({ reply: 'Ji, CV yahin bhej dein.', contact_type: 'job_seeker', intent: 'cv_or_documents' }), { burstText: 'cv kahan bhejun?', channelLink: 'first' })).missing, null, 'a routing question gets only its answer');
+
+  // Every job seeker gets it once, and again when they ask again.
+  const link = `Vacancies: ${VACANCY_CHANNEL_URL}`;
+  assert.equal(channelLinkDue('electrician hoon', []), 'first');
+  assert.equal(channelLinkDue('electrician hoon', [link, 'a', 'b', 'c']), null);
+  assert.equal(channelLinkDue('koi job hai?', [link, 'a', 'b', 'c']), 'asked');
+  assert.equal(channelLinkDue('koi job hai?', ['a', link]), null, 'just sent');
+  assert.equal(channelLinkDue('channel ka link dobara bhej dein, job dekhni hai', ['a', link]), 'asked');
   const employer = checkDraft(draftInput(output({ reply: `Ji: ${VACANCY_CHANNEL_URL}`, contact_type: 'employer' }), { burstText: '10 workers chahiye' }));
   assert.ok(employer.fired.includes('channel_to_employer') && !employer.reply.includes('whatsapp.com'));
   const seeker = checkDraft(draftInput(output({ reply: `Ji, vacancies yahan dekhein: ${VACANCY_CHANNEL_URL}`, contact_type: 'job_seeker', intent: 'job_search' })));
@@ -629,7 +639,7 @@ test('file gate: looks inside the file, not at its name', () => {
 });
 
 const gateInput = (files: GateFile[], extra: Partial<GateInput> = {}): GateInput => ({
-  files, texts: [], earlierFile: false, outbound: [], documentsOnFile: [], contactType: null, staffSpokeLast: false,
+  files, fileNames: [], customerSaid: '', texts: [], earlierFile: false, outbound: [], documentsOnFile: [], contactType: null, staffSpokeLast: false,
   language: 'roman_urdu', introduced: true, countryKnown: true, ...extra,
 });
 const PDF1: GateFile = { kind: 'pdf', opens: true, pages: 1 };
@@ -674,6 +684,25 @@ test('file gate: every path of the flow', () => {
   const first = runFileGate(gateInput([PDF3], { introduced: false, countryKnown: false }))!;
   assert.ok(/^Main Ayesha, Falisha Manpower Enterprises se\. Shukriya/.test(first.reply) && /kis mulk/.test(first.reply) && !first.staffShouldLook);
   assert.ok(runFileGate(gateInput([PHOTO]))!.staffShouldLook, 'a photo may be a receipt or proof: staff still see it');
+});
+
+test('file gate: whoever sends a CV gets the channel link once', () => {
+  const r = (files: GateFile[], extra: Partial<GateInput> = {}) => runFileGate(gateInput(files, extra))!.reply;
+  const has = (reply: string) => reply.includes(VACANCY_CHANNEL_URL);
+  const link = `Vacancies: ${VACANCY_CHANNEL_URL}`;
+  assert.ok(has(r([PDF1])) && has(r([PDF3])) && has(r([WORD], { language: 'urdu' })) && has(r([PDF1, PDF1])));
+  assert.ok(!has(r([PDF3], { outbound: [link] })), 'sent before');
+  assert.ok(!has(r([PHOTO])) && !has(r([VOICE])));
+  for (const name of ['Demand Letter.docx', 'Job_Order_Qatar.pdf', 'ABC company requirement.pdf']) assert.equal(runFileGate(gateInput([PDF3], { fileNames: [name] })), null, name);
+  for (const name of ['Imran CV.docx', 'cv and passport.pdf', 'WhatsApp document.pdf', 'Driving License.pdf']) assert.ok(has(r([PDF3], { fileNames: [name] })), name);
+  assert.ok(!has(r([PDF3], { customerSaid: 'meri umar 65 saal hai, Qatar' })), 'outside the age limit');
+  // With words: whatever the AI leaves out is added.
+  const answer = runFileGate(gateInput([PDF3], { texts: ['fees kitni hai?'] }))!.answer;
+  assert.equal(completeFileAnswer('Fees ke liye 051-4927145-6.', answer, 'roman_urdu'), `Fees ke liye 051-4927145-6.\n${answer}`);
+  assert.ok(has(completeFileAnswer('Aapki file mil gayi hai. Fees ke liye 051-4927145-6.', answer, 'roman_urdu')));
+  assert.equal(completeFileAnswer(answer, answer, 'roman_urdu'), answer);
+  // The same file answer within minutes is still recognised as a repeat.
+  assert.ok(r([PDF1]).includes(runFileGate(gateInput([PDF1], { outbound: [link] }))!.answer));
 });
 
 test('file gate: words sent with the file are answered, not ignored', () => {

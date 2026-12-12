@@ -12,12 +12,12 @@ import { acceptsWithoutFile, asksForCvFile } from './fileGate';
 import { ASKS_AGE_RE, ageLimitText, statesLimits, type AgeAdvice } from './ageRules';
 import {
   ASKS_FEES_RE,
-  asksForVacancies,
   EMPLOYER_PHONE,
   keepNumberOrder,
   OFFICE_LANDLINE,
   ROUTED_NUMBERS,
   VACANCY_CHANNEL_URL,
+  type ChannelLinkDue,
   writeNumbersExactly,
 } from './contactRouting';
 
@@ -95,7 +95,7 @@ export function stripDisallowedLinksAndNumbers(reply: string, factsTextValue: st
 
 // ── Internal words ───────────────────────────────────────────────────────────
 
-const INTERNAL_WORDS = /\b(FACTS|CONTACT CARD|MODULE|SUMMARY|OFFICE NOW|REPLY LANGUAGE|ALREADY SENT|INTRODUCED|VACANCIES|THE CUSTOMER'S AGE|ASKED FOR A JOB|FILE JUST SENT|FILE ALREADY ASKED FOR|JOBS \(open|status_text|next_document|fields_to_save|contact_type|type_source|note_for_staff|summary_update)\b/;
+const INTERNAL_WORDS = /\b(FACTS|CONTACT CARD|MODULE|SUMMARY|OFFICE NOW|REPLY LANGUAGE|ALREADY SENT|INTRODUCED|VACANCIES|THE CUSTOMER'S AGE|CHANNEL LINK|FILE JUST SENT|FILE ALREADY ASKED FOR|JOBS \(open|status_text|next_document|fields_to_save|contact_type|type_source|note_for_staff|summary_update)\b/;
 
 export function internalWords(reply: string, factLabels: string[] = []): string[] {
   const found: string[] = [];
@@ -220,6 +220,8 @@ export interface CheckInput {
   oneFileRule?: boolean;
   /** We asked for that file before, and this message is not about it. */
   fileAsked?: boolean;
+  /** The WhatsApp channel link is due for a job seeker (contactRouting.channelLinkDue). */
+  channelLink?: ChannelLinkDue | null;
 }
 
 export interface CheckResult {
@@ -354,9 +356,9 @@ export function checkDraft(input: CheckInput): CheckResult {
   }
   const jobSeeker = type === null || type === 'unknown' || type === 'job_seeker' || type === 'candidate';
   // Someone outside the age limit for the country is told the limit, not sent to the vacancies.
-  if (reply && jobSeeker && input.age?.kind !== 'outside' && output.intent === 'job_search' && asksForVacancies(input.burstText) && !reply.includes(VACANCY_CHANNEL_URL) && !sentBefore(VACANCY_CHANNEL_URL)) {
+  if (reply && jobSeeker && input.channelLink && input.age?.kind !== 'outside' && output.intent === 'job_search' && !reply.includes(VACANCY_CHANNEL_URL)) {
     missing = 'vacancies';
-    regenerate.push(`They are asking for a job or vacancies. Send them the WhatsApp channel link ${VACANCY_CHANNEL_URL} in this reply, with one short line, and keep the rest of your reply.`);
+    regenerate.push(`This person is looking for a job. Send them the WhatsApp channel link ${VACANCY_CHANNEL_URL} in this reply, with one short line, and keep the rest of your reply.`);
   }
 
   // Owner's output filter: no photos, separate files or typed text instead of the CV file.
@@ -383,7 +385,7 @@ export function checkDraft(input: CheckInput): CheckResult {
     reply = links.reply;
   }
 
-  const repeated = urlsIn(reply).filter((u) => input.alreadySent.includes(u));
+  const repeated = urlsIn(reply).filter((u) => input.alreadySent.includes(u) && !(u === VACANCY_CHANNEL_URL && input.channelLink));
   if (repeated.length && !/\b(link|website|site|web|number|nmbr|no\.|dobara|again|phir se|bhej|send)\b/i.test(input.burstText)) {
     fired.push('repeated_link');
   }

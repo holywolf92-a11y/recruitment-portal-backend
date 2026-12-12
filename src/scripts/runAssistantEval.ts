@@ -189,6 +189,8 @@ async function runScenario(s: Scenario, apiKey: string, model?: string): Promise
     const outbound = history.filter((t) => t.role === 'assistant').map((t) => t.content);
     const gate = runFileGate({
       files: gateFiles(burst),
+      fileNames: burst.map((b) => /^\[customer sent a [^"]*"([^"]+)"/.exec(b)?.[1] ?? '').filter(Boolean),
+      customerSaid: customerTexts.join('\n'),
       texts: burst.filter((b) => !b.startsWith('[')),
       earlierFile: gateFiles(history.filter((t) => t.role === 'user').map((t) => t.content)).some((f) => f.opens),
       outbound,

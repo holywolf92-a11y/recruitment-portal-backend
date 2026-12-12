@@ -35,7 +35,7 @@ import { runAssistantActions, type ActionOutcome } from './assistantActions';
 import { loadFacts } from './knowledge';
 import { officeStatus, pickReplyLanguage, type ReplyLanguage } from './language';
 import { cvReaderTakes, fileKindOf } from './messages';
-import { runFileGate } from './fileGate';
+import { looksLikeBusinessFile, runFileGate } from './fileGate';
 import { gateFilesOf } from './fileGateMedia';
 import { countriesMentioned } from './toldInChat';
 import { logAiDecision } from './decisionLog';
@@ -206,12 +206,14 @@ async function prepareAssistantTurn(params: AssistantTurnParams, mode: 'shadow' 
   // Every other file (photos, videos, unread voice notes, an employer's Word file) needs a person to look at it: leave the chat unread.
   let burstNeedsStaffEyes = burstRows.some((m) => {
     const kind = m.direction === 'inbound' ? fileKindOf(m) : null;
-    return kind !== null && !cvReaderTakes(kind, card.type);
+    return kind !== null && (!cvReaderTakes(kind, card.type) || looksLikeBusinessFile(String(m.file_name || '')));
   });
 
   // Files are checked by code first (owner's file gate); the AI only answers words.
   const gate = runFileGate({
     files: await gateFilesOf(burstRows),
+    fileNames: burstRows.map((m) => String(m.file_name || '')).filter(Boolean),
+    customerSaid: customerTexts.join('\n'),
     texts: burstRows.filter((m) => m.direction === 'inbound').map((m) => String(m.body || '').trim()).filter((t) => t && !t.startsWith('[')),
     earlierFile: before.some((m) => m.direction === 'inbound' && ['pdf', 'word'].includes(String(fileKindOf(m)))),
     outbound: before.filter((m) => m.direction !== 'inbound').map((m) => String(m.body || '')),

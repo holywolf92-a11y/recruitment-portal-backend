@@ -8,7 +8,8 @@
  *   GET  /api/mailbox-admin/:id/status         — one mailbox (id: "info", "hostinger", ...)
  *   POST /api/mailbox-admin/:id/poll           — poll now (background; ?wait=true waits for the result)
  *   POST /api/mailbox-admin/:id/checkpoint     — body { lastSeenUid }: move the checkpoint forward past a stuck message
- *   POST /api/mailbox-admin/requeue-cvs        — body { attachmentIds, quiet? } (max 10; quiet = send no messages): read stored CV files that were never
+ *   POST /api/mailbox-admin/requeue-cvs        — body { attachmentIds, quiet?, force? } (max 10; quiet = send no messages; force = a person
+ *                                                checked the file, read it as a CV): read stored CV files that were never
  *                                                parsed; PDFs not marked as CV are checked by content first
  */
 
@@ -54,6 +55,7 @@ router.post(
       return res.status(400).json({ error: 'attachmentIds must list 1 to 10 attachments' });
     }
 
+    const force = req.body?.force === true;
     const db = supabaseAdminClient();
     const results: Array<{ id: string; result: string }> = [];
     for (const id of ids) {
@@ -68,7 +70,7 @@ router.post(
         if (att.candidate_id) { results.push({ id, result: 'already_linked' }); continue; }
 
         // Word files are checked by the job itself, once they are a PDF.
-        if (att.attachment_kind !== 'cv' && !isWordFile(att.file_name, att.mime_type)) {
+        if (!force && att.attachment_kind !== 'cv' && !isWordFile(att.file_name, att.mime_type)) {
           if (!isPdfFile(att.file_name, att.mime_type)) { results.push({ id, result: 'not_pdf' }); continue; }
           const file = await db.storage.from(att.storage_bucket).download(att.storage_path);
           if (file.error || !file.data) throw file.error || new Error('file missing in storage');
@@ -80,7 +82,7 @@ router.post(
           const marked = await db.from('inbox_attachments').update({ attachment_kind: 'cv', document_type: null }).eq('id', id);
           if (marked.error) throw marked.error;
         }
-        const enqueue = await enqueueCvParsingJobForAttachment(id, { force: false, expiresInSeconds: 3600, quiet: req.body?.quiet === true });
+        const enqueue = await enqueueCvParsingJobForAttachment(id, { force, expiresInSeconds: 3600, quiet: req.body?.quiet === true });
         results.push({ id, result: enqueue.status });
       } catch (err) {
         results.push({ id, result: `error: ${err instanceof Error ? err.message : String((err as any)?.message || err)}` });

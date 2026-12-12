@@ -8,7 +8,7 @@
  *   GET  /api/mailbox-admin/:id/status         — one mailbox (id: "info", "hostinger", ...)
  *   POST /api/mailbox-admin/:id/poll           — poll now (background; ?wait=true waits for the result)
  *   POST /api/mailbox-admin/:id/checkpoint     — body { lastSeenUid }: move the checkpoint forward past a stuck message
- *   POST /api/mailbox-admin/requeue-cvs        — body { attachmentIds } (max 10): read stored CV files that were never
+ *   POST /api/mailbox-admin/requeue-cvs        — body { attachmentIds, quiet? } (max 10; quiet = send no messages): read stored CV files that were never
  *                                                parsed; PDFs not marked as CV are checked by content first
  */
 
@@ -78,7 +78,7 @@ router.post(
           const marked = await db.from('inbox_attachments').update({ attachment_kind: 'cv', document_type: null }).eq('id', id);
           if (marked.error) throw marked.error;
         }
-        const enqueue = await enqueueCvParsingJobForAttachment(id, { force: false, expiresInSeconds: 3600 });
+        const enqueue = await enqueueCvParsingJobForAttachment(id, { force: false, expiresInSeconds: 3600, quiet: req.body?.quiet === true });
         results.push({ id, result: enqueue.status });
       } catch (err) {
         results.push({ id, result: `error: ${err instanceof Error ? err.message : String((err as any)?.message || err)}` });

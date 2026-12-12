@@ -81,6 +81,31 @@ export function holdsOtherPeople(profile: { name?: string | null; passport_norma
   return isPlaceholderName(profile.name) || (!!profile.passport_normalized && !toPassportNumber(profile.passport_normalized));
 }
 
+/** A profile built from a person the AI invented. Its phone, email and numbers are made up too, so nobody may be matched to it. */
+export function isInventedProfile(profile: { name?: string | null }): boolean {
+  return /^(john|jane)\s+(doe|smith)$|^string\s*\(/i.test(String(profile.name ?? '').trim());
+}
+
+/**
+ * The profile a file joins because another file from the same email or message is already on it.
+ * Agents send several people's CVs in one email, so a CV that names its owner only joins a profile
+ * with that name, or a nameless profile when it is the only CV in the message. A file without a
+ * name (a scan, a certificate) joins as before.
+ */
+export function pickSiblingProfile<T extends { name?: string | null; passport_normalized?: string | null }>(
+  name: string | null | undefined,
+  profiles: T[],
+  onlyCvInMessage = false
+): T | null {
+  const usable = profiles.filter((p) => !isInventedProfile(p));
+  if (!name || isPlaceholderName(name)) return usable.find((p) => !holdsOtherPeople(p)) ?? usable[0] ?? null;
+  return (
+    usable.find((p) => !!p.name && !isPlaceholderName(p.name) && CandidateMatcher.namesAgree(name, p.name)) ??
+    (onlyCvInMessage ? usable.find((p) => isPlaceholderName(p.name)) : undefined) ??
+    null
+  );
+}
+
 /** Same length and at most two characters apart: one ID number read twice, once slightly wrong. */
 function misreadOfSame(a: string, b: string): boolean {
   if (a.length !== b.length) return false;

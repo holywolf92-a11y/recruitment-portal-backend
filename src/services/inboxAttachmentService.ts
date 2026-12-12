@@ -355,7 +355,8 @@ export async function getAttachmentSignedUrl(id: string, expiresInSeconds: numbe
 
 export async function enqueueCvParsingJobForAttachment(
   attachmentId: string,
-  options?: { force?: boolean; expiresInSeconds?: number }
+  /** quiet: read the CV without sending the candidate or partner any message (old CVs read again). */
+  options?: { force?: boolean; expiresInSeconds?: number; quiet?: boolean }
 ) {
   const parsingJobs = new ParsingJobsService();
   let jobRowId: string | null = null;
@@ -400,6 +401,7 @@ export async function enqueueCvParsingJobForAttachment(
         attachmentId,
         fileHash,
         force: options?.force ?? false,
+        quiet: options?.quiet ?? false,
       },
       {
         // 5 attempts × exponential backoff starting at 10s → 10/20/40/80/160s ≈ 5 minutes total.

@@ -5,7 +5,7 @@ import { ParsingJobsService } from '../services/parsingJobsService';
 import { checkForDuplicates, createCandidate, CreateCandidateData, normalizePhoneE164 } from '../services/candidateService';
 import { CandidateMatcher } from '../services/candidateMatcher';
 import { checkDuplicateProfileForCv, type DuplicateProfileCheck } from '../services/duplicateProfileCheck';
-import { findSamePersonProfile, holdsOtherPeople } from '../services/samePersonProfile';
+import { findSamePersonProfile, holdsOtherPeople, isInventedProfile, pickSiblingProfile } from '../services/samePersonProfile';
 import { withCandidateMatchLock } from '../utils/candidateMatchLock';
 import { cleanParsedCandidate, isInventedPerson } from '../utils/parsedCvCleanup';
 import { supabaseAdminClient } from '../config/database';
@@ -256,6 +256,12 @@ async function findSingleCandidateIdByEmailOrPhone(args: {
   }
 
   return null;
+}
+
+/** The id, or null when that profile belongs to a person the AI invented (see isInventedProfile). */
+async function dropInventedProfile(candidateId: string): Promise<string | null> {
+  const { data } = await supabaseAdminClient().from('candidates').select('name').eq('id', candidateId).maybeSingle();
+  return data && isInventedProfile(data) ? null : candidateId;
 }
 
 async function findSinglePartnerCandidateId(partnerId: string): Promise<string | null> {
@@ -699,10 +705,11 @@ async function createCandidateFromParsedData(
             cnic: candidateData.cnic,
             passport: candidateData.passport,
           });
-      const preexistingId = samePerson?.id ?? await findSingleCandidateIdByEmailOrPhone({
+      const contactId = samePerson ? null : await findSingleCandidateIdByEmailOrPhone({
         email: candidateData.email || null,
         phone: candidateData.phone || null,
       });
+      const preexistingId = samePerson?.id ?? (contactId ? await dropInventedProfile(contactId) : null);
       if (preexistingId) {
         const db = supabaseAdminClient();
         await assignInboxAttachmentCandidate(attachmentId, preexistingId);
@@ -1259,11 +1266,13 @@ export function startCvParserWorker() {
   const worker = new Worker(
     'cv-parsing',
     async (job: Job) => {
-      const { jobId, attachmentId, fileHash, force } = job.data as {
+      const { jobId, attachmentId, fileHash, force, quiet } = job.data as {
         jobId: string;
         attachmentId: string;
         fileHash?: string | null;
         force?: boolean;
+        /** Old CV read again: save everything as usual, but message nobody. */
+        quiet?: boolean;
       };
 
       try {
@@ -1683,6 +1692,7 @@ export function startCvParserWorker() {
             requireCorroborationForContactSignals,
           });
         }
+        if (existingCandidateId) existingCandidateId = await dropInventedProfile(existingCandidateId);
         // The matcher gives up when several profiles share a phone, the phone is stored in another
         // format, or the person is beyond the first 1,000 rows of its name comparison.
         // Re-processing a file keeps the profile it is already linked to (handled just below).
@@ -1718,14 +1728,18 @@ export function startCvParserWorker() {
         // linked to a candidate, use that candidate instead of creating a new one.
         const siblingInboxMessageId = (attachmentMeta as any)?.inbox_message_id as string | null;
         if (!existingCandidateId && siblingInboxMessageId) {
-          const { data: siblingAttachment } = await db
+          const { data: siblings } = await db
             .from('inbox_attachments')
-            .select('candidate_id, linked_candidate_id')
+            .select('candidate_id, linked_candidate_id, attachment_kind')
             .eq('inbox_message_id', siblingInboxMessageId)
             .neq('id', attachmentId)
-            .limit(1)
-            .maybeSingle();
-          const siblingCandidateId = siblingAttachment?.candidate_id || siblingAttachment?.linked_candidate_id || null;
+            .limit(100);
+          const onlyCvInMessage = !(siblings || []).some((s: any) => s.attachment_kind === 'cv');
+          const siblingIds = [...new Set((siblings || []).map((s: any) => s.candidate_id || s.linked_candidate_id).filter(Boolean))] as string[];
+          const { data: siblingProfiles } = siblingIds.length
+            ? await db.from('candidates').select('id, name, passport_normalized').in('id', siblingIds).neq('status', 'Deleted').order('created_at')
+            : { data: [] };
+          const siblingCandidateId = pickSiblingProfile(combinedData.name, siblingProfiles || [], onlyCvInMessage)?.id ?? null;
           if (siblingCandidateId) {
             existingCandidateId = siblingCandidateId;
             console.log(
@@ -1823,7 +1837,7 @@ export function startCvParserWorker() {
           // Send missing-data email (Gmail-threaded if thread exists, standalone otherwise)
           // SKIP for backfill CVs — mass emailing historical candidates on import is not acceptable.
           let missingDataEmailSent = false;
-          if (isBackfill) {
+          if (isBackfill || quiet) {
             console.log(`[CVParser] Backfill CV — suppressing immediate missing-data email for candidate ${existingCandidateId}`);
           } else {
             try {
@@ -1841,7 +1855,7 @@ export function startCvParserWorker() {
           } // end !isBackfill
 
           // Notify candidate on CV-extracted phone (WhatsApp-origin CVs only)
-          await maybeSendCvReceivedWhatsAppNotification({
+          if (!quiet) await maybeSendCvReceivedWhatsAppNotification({
             attachmentId,
             candidateId: existingCandidateId,
             candidateName: (candidate as any)?.name ?? null,
@@ -1855,7 +1869,7 @@ export function startCvParserWorker() {
           // Partner submission UX: if a verified partner sent this CV and it matched an existing
           // candidate, notify the partner and (if unowned) tag candidate to partner so it appears
           // in their dashboard.
-          if (partnerSender && trustSenderAsCandidate && whatsappSenderContact) {
+          if (!quiet && partnerSender && trustSenderAsCandidate && whatsappSenderContact) {
             await maybeNotifyPartnerCandidateAlreadyExists({
               partnerSender,
               whatsappSenderContact,
@@ -1951,7 +1965,7 @@ export function startCvParserWorker() {
               // Send missing-data email (Gmail-threaded if thread exists, standalone otherwise)
               // SKIP for backfill CVs — mass emailing historical candidates on import is not acceptable.
               let missingDataEmailSent = false;
-              if (isBackfillNew) {
+              if (isBackfillNew || quiet) {
                 console.log(`[CVParser] Backfill CV — suppressing immediate missing-data email for new candidate ${candidate.id}`);
               } else {
                 try {
@@ -1969,7 +1983,7 @@ export function startCvParserWorker() {
               } // end !isBackfillNew
 
               // Notify candidate on CV-extracted phone (WhatsApp-origin CVs only)
-              await maybeSendCvReceivedWhatsAppNotification({
+              if (!quiet) await maybeSendCvReceivedWhatsAppNotification({
                 attachmentId,
                 candidateId: candidate.id,
                 candidateName: (candidate as any)?.name ?? null,

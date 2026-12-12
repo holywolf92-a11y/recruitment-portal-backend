@@ -3,7 +3,7 @@
  * CV Inbox repeat marker. Run: npm run test:same-person
  */
 import assert from 'node:assert/strict';
-import { findSamePersonProfile, holdsOtherPeople, isPlaceholderName, isSamePerson, phoneKey, pickBestProfile, type PersonDetails, type ProfileRow } from '../services/samePersonProfile';
+import { findSamePersonProfile, holdsOtherPeople, isInventedProfile, isPlaceholderName, isSamePerson, phoneKey, pickBestProfile, pickSiblingProfile, type PersonDetails, type ProfileRow } from '../services/samePersonProfile';
 import { onlyEmptyFields } from '../services/extractionService';
 import { withCandidateMatchLock } from '../utils/candidateMatchLock';
 import { toCnicDigits, toPassportNumber } from '../utils/identityNumbers';
@@ -130,6 +130,21 @@ const cases: Array<[string, () => void | Promise<void>]> = [
     assert.equal(holdsOtherPeople({ name: 'Zaid Ilyas', passport_normalized: 'AVAILABLE' }), true);
     assert.equal(holdsOtherPeople({ name: 'Zaid Ilyas', passport_normalized: 'BH5165012' }), false);
     assert.equal(holdsOtherPeople({ name: 'Zaid Ilyas', passport_normalized: null }), false);
+  }],
+  ['several CVs in one email: each person keeps their own profile', () => {
+    const ali = { name: 'Ali Raza', passport_normalized: null };
+    const bilal = { name: 'Bilal Hussain', passport_normalized: null };
+    const unknown = { name: 'Unknown', passport_normalized: null };
+    const john = { name: 'John Doe', passport_normalized: null };
+    assert.equal(pickSiblingProfile('Muhammad Bilal Hussain', [ali, bilal]), bilal);
+    assert.equal(pickSiblingProfile('Kamran Akmal', [ali, bilal]), null);
+    assert.equal(pickSiblingProfile('Kamran Akmal', [unknown], true), unknown, 'the only CV joins the nameless profile');
+    assert.equal(pickSiblingProfile('Kamran Akmal', [unknown]), null, 'several CVs: never share a nameless profile');
+    assert.equal(pickSiblingProfile(null, [john, ali]), ali);
+    assert.equal(pickSiblingProfile(null, [john]), null);
+    assert.equal(pickSiblingProfile('Kamran Akmal', []), null);
+    assert.equal(isInventedProfile({ name: "string (the candidate's real name" }), true);
+    assert.equal(isInventedProfile({ name: 'John Doerr' }), false);
   }],
   ['CV Inbox: later CVs of one person are repeats; passports and unlinked files are not', () => {
     const r = findCvRepeats([

@@ -378,15 +378,9 @@ export class CandidateMatcher {
 
       if (!nameError && nameData && nameData.length > 0) {
 
-        // Helper: name match predicate — Levenshtein OR phonetic (soundex + lower threshold).
-        // Phonetic catches "Muhammad" vs "Mohammad" (soundex M530 == M530, levenshtein ~0.75).
-        const nameMatches = (a: string, b: string, stdThreshold: number) => {
-          const sim = this.calculateSimilarity(a, b);
-          if (sim >= stdThreshold) return true;
-          // Phonetic fallback: same soundex code and similarity ≥ 0.65
-          if (sim >= 0.65 && this.phoneticMatch(a, b)) return true;
-          return false;
-        };
+        // Helper: name match predicate — Levenshtein OR the same words in another spelling.
+        const nameMatches = (a: string, b: string, stdThreshold: number) =>
+          this.calculateSimilarity(a, b) >= stdThreshold || this.soundsLikeSameName(a, b);
 
         // Name + DOB
         if (dobISO) {
@@ -707,6 +701,18 @@ export class CandidateMatcher {
     if (words1.length === 0 || words2.length === 0) return false;
     // First name phonetic match
     return this.soundex(words1[0]) === this.soundex(words2[0]);
+  }
+
+  /**
+   * The same name in another spelling: every word sounds like, and is spelled much like, the word in
+   * the same place. Comparing only the first word made "Ghulam Abbas" match "Ghulam Jaffar" and every
+   * "Muhammad ..." match every other one (two CVs went to the wrong profile, 12 Dec 2026).
+   */
+  static soundsLikeSameName(a: string, b: string): boolean {
+    const wa = this.normalizeName(a).split(' ').filter(Boolean);
+    const wb = this.normalizeName(b).split(' ').filter(Boolean);
+    if (wa.length === 0 || wa.length !== wb.length) return false;
+    return wa.every((w, i) => w === wb[i] || (this.soundex(w) === this.soundex(wb[i]) && this.calculateSimilarity(w, wb[i]) >= 0.65));
   }
 
   /**

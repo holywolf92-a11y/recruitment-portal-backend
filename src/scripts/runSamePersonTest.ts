@@ -206,6 +206,25 @@ const cases: Array<[string, () => void | Promise<void>]> = [
     assert.equal(taken.writes[1].phone, '+923345642425');
     assert.equal(taken.result.updated.includes('email'), false);
   }],
+  ['a similar name and father name is not enough: every word must be the same name', async () => {
+    const find = async (person: Record<string, any>, profile: Partial<ProfileRow>) => {
+      const realFetch = globalThis.fetch;
+      process.env.SUPABASE_URL ||= 'http://localhost:1';
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||= 'test';
+      globalThis.fetch = (async () => new Response(JSON.stringify([row({ phone: null, ...profile })]), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+      try {
+        const { findExistingCandidate } = await import('../services/progressiveDataCompletionService');
+        return await findExistingCandidate(person);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    };
+    assert.equal(await find({ name: 'Ghulam Abbas', father_name: 'Muhammad Ismail' }, { name: 'Ghulam Jaffar', father_name: 'Muhammad Riaz' }), null);
+    assert.equal(await find({ name: 'Muhammad Azeem Iqbal', father_name: 'Muhammad Iqbal' }, { name: 'MUHAMMAD SHAHEEN KAMAL', father_name: 'Muhammad Kamal' }), null);
+    assert.equal(await find({ name: 'Muhammad Asif', date_of_birth: '1990-01-01' }, { name: 'Muhammad Arshad', date_of_birth: '1990-01-01' }), null);
+    assert.equal(await find({ name: 'Waheed Akhter', father_name: 'Abdul Rasheed' }, { name: 'Wahid Akhtar', father_name: 'Abdul Rashid' }), 'p1', 'another spelling is still the same person');
+    assert.equal(await find({ name: 'Mohammed Kashif', date_of_birth: '1990-06-08' }, { name: 'Muhammad Kashif', date_of_birth: '1990-06-08' }), 'p1');
+  }],
   ['merging: the kept profile only takes what it is missing', () => {
     const photo = { profile_photo_url: 'a', profile_photo_bucket: 'b', profile_photo_path: 'c' };
     const winner = { name: 'Ali', phone: '+923001112223', email: null, passport_normalized: 'AVAILABLE', education: '[]', cv_received: true, field_sources: { phone: { source: 'manual' } } };

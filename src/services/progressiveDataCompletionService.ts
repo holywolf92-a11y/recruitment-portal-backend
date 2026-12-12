@@ -794,8 +794,9 @@ export async function findExistingCandidate(
     return null;
   }
 
+  // Only an ID number says for certain who it is; a phone, email or similar name can be someone else's.
   if (
-    (result.matchedBy === 'email' || result.matchedBy === 'phone') &&
+    result.matchedBy !== 'cnic' && result.matchedBy !== 'passport' &&
     (await profileIsSomeoneElse(result.candidateId, {
       name: extractedData.name,
       fatherName: extractedData.father_name,

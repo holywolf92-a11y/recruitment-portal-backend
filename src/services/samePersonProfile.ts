@@ -187,6 +187,7 @@ export function isDifferentPerson(person: PersonDetails, row: Omit<ProfileRow, '
   const named = !!row.name && !isPlaceholderName(row.name);
   if (named && CandidateMatcher.namesAgree(person.name, row.name)) return false;
 
+  const spelledAlike = (x?: string | null, y?: string | null) => CandidateMatcher.soundsLikeSameName(String(x ?? ''), String(y ?? '')); // Waheed / Wahid
   const cnicA = cnicKey(person.cnic);
   const cnicB = cnicKey(row.cnic_normalized);
   if (cnicA && cnicA === cnicB && !named) return false;
@@ -195,11 +196,11 @@ export function isDifferentPerson(person: PersonDetails, row: Omit<ProfileRow, '
   const differences = [
     !!cnicA && !!cnicB && !misreadOfSame(cnicA, cnicB),
     !!dobA && !!dobB && dobA !== dobB && dobA !== swapDayAndMonth(dobB),
-    comparableName(person.fatherName) && comparableName(row.father_name) && !CandidateMatcher.namesAgree(person.fatherName, row.father_name),
+    comparableName(person.fatherName) && comparableName(row.father_name) && !CandidateMatcher.namesAgree(person.fatherName, row.father_name) && !spelledAlike(person.fatherName, row.father_name),
   ].filter(Boolean).length;
 
   const theirs = new Set(nameWords(row.name));
-  const shareAWord = named && nameWords(person.name).some((w) => theirs.has(w));
+  const shareAWord = named && (spelledAlike(person.name, row.name) || nameWords(person.name).some((w) => theirs.has(w)));
   return differences >= (shareAWord ? 2 : 1);
 }
 
@@ -212,7 +213,7 @@ export async function profileIsSomeoneElse(candidateId: string, person: PersonDe
     .maybeSingle();
   if (error || !data) return false;
   const different = isDifferentPerson(person, data as ProfileRow);
-  if (different) logger.info('Same email or phone, but a different person', { candidateId });
+  if (different) logger.info('Same contact or a similar name, but a different person', { candidateId });
   return different;
 }
 

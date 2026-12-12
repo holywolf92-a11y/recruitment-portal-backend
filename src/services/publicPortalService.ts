@@ -1,7 +1,10 @@
 import { supabaseAdminClient } from '../config/database';
-import { createCandidate, normalizePhoneE164, type CreateCandidateData } from './candidateService';
+import { createCandidate, normalizePhoneE164, updateCandidate, type CreateCandidateData } from './candidateService';
 import { uploadCandidateDocument, getCandidateDocumentSignedUrl } from './candidateDocumentService';
-import { extractCandidateData } from './extractionService';
+import { extractCandidateData, onlyEmptyFields } from './extractionService';
+import { findSamePersonProfile, phoneKey } from './samePersonProfile';
+import { createTimelineEvent, EventCategories, EventTypes } from './timelineService';
+import { withCandidateMatchLock } from '../utils/candidateMatchLock';
 import { sendText } from './whatsappInteractiveService';
 import { dispatchPortalAccessLink, ensurePortalAccount } from './portalAccessService';
 import { resolveFrontendUrl } from '../utils/publicUrl';
@@ -165,6 +168,40 @@ async function sendWhatsAppLines(phone: string | undefined, lines: string[]) {
   return true;
 }
 
+/**
+ * Someone who already has a profile applied again through the open web form. Anyone can type another
+ * person's name and phone there, so only empty fields are filled, contact details are left alone,
+ * and everything typed is kept on the profile's timeline for staff.
+ */
+async function addApplicationToExistingProfile(
+  candidateId: string,
+  payload: CreateCandidateData,
+  input: CandidatePublicIntakeInput
+): Promise<any> {
+  const { data: current, error } = await supabaseAdminClient().from('candidates').select('*').eq('id', candidateId).single();
+  if (error) throw new Error(`Failed to read candidate: ${error.message}`);
+
+  try {
+    const { nationality, address, country_of_interest, position, skills, languages, professional_summary, experience_years } = payload;
+    const fill = onlyEmptyFields(current, {
+      nationality, address, country_of_interest, position, skills, languages, professional_summary, experience_years,
+    });
+    // A cancelled person who applies again would otherwise go unnoticed.
+    if (current.status === 'Cancelled') fill.needs_review = true;
+    if (Object.keys(fill).length > 0) await updateCandidate(candidateId, fill, 'web-intake');
+    await createTimelineEvent({
+      candidate_id: candidateId,
+      event_category: EventCategories.APPLICATION,
+      event_type: EventTypes.APPLICATION_SUBMITTED,
+      actor_user_id: 'web-intake',
+      metadata: { source: 'Form', already_registered: true, answers: { ...input } },
+    });
+  } catch (err) {
+    console.error('[public-portal] Could not add the new answers to the existing profile:', err instanceof Error ? err.message : err);
+  }
+  return current;
+}
+
 export async function submitCandidatePublicIntake(input: CandidatePublicIntakeInput, cvFile?: Express.Multer.File | null) {
   const additionalInfo = buildCandidateAdditionalInfo(input);
 
@@ -187,7 +224,16 @@ export async function submitCandidatePublicIntake(input: CandidatePublicIntakeIn
     experience_years: input.experience ? Number.parseInt(input.experience, 10) || undefined : undefined,
   };
 
-  const candidate = await createCandidate(candidatePayload);
+  const { candidate, existing } = await withCandidateMatchLock(async () => {
+    const samePerson = await findSamePersonProfile({
+      name: candidatePayload.name,
+      phone: candidatePayload.phone,
+      email: candidatePayload.email,
+    });
+    return samePerson
+      ? { candidate: await addApplicationToExistingProfile(samePerson.id, candidatePayload, input), existing: true }
+      : { candidate: await createCandidate(candidatePayload), existing: false };
+  });
   if (cvFile) {
     const uploadResult = await uploadCandidateDocument({
       candidate_id: candidate.id,
@@ -207,7 +253,7 @@ export async function submitCandidatePublicIntake(input: CandidatePublicIntakeIn
       void (async () => {
         try {
           const cvUrl = await getCandidateDocumentSignedUrl(docId);
-          await extractCandidateData(candidate.id, cvUrl, 'web-intake');
+          await extractCandidateData(candidate.id, cvUrl, 'web-intake', { onlyFillEmpty: existing });
         } catch (err) {
           console.error(
             '[public-portal] CV extraction (non-fatal) failed:',
@@ -218,7 +264,10 @@ export async function submitCandidatePublicIntake(input: CandidatePublicIntakeIn
     }
   }
 
-  const onboardingLink = await ensureCandidateOnboardingLink(candidate.id);
+  // The link opens the profile. For a profile that already existed it goes only to the phone saved
+  // on it, never back to the browser.
+  const mayReceiveLink = !existing || (!!phoneKey(input.phone) && phoneKey(input.phone) === phoneKey(candidate.phone));
+  const onboardingLink = mayReceiveLink ? await ensureCandidateOnboardingLink(candidate.id) : null;
   const socialLinks = buildSocialLinks();
 
   // Immediate: confirmation + profile link only
@@ -231,11 +280,13 @@ export async function submitCandidatePublicIntake(input: CandidatePublicIntakeIn
   await enqueueSocialLinks(input.phone);
 
   return {
-    candidateId: candidate.id,
-    reference: candidate.candidate_code || candidate.id,
-    onboardingLink,
+    // The id alone opens the public profile page, so it is not given out for an existing profile.
+    candidateId: existing ? '' : candidate.id,
+    reference: candidate.candidate_code || (existing ? '' : candidate.id),
+    onboardingLink: existing ? null : onboardingLink,
     socialLinks,
-    whatsappNotified,
+    // The form answers "Profile link sent to your WhatsApp" when this is true.
+    whatsappNotified: whatsappNotified && !!onboardingLink,
   };
 }
 

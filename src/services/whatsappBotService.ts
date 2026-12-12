@@ -17,6 +17,7 @@
 import { supabaseAdminClient } from '../config/database';
 import { createLogger } from '../utils/errorHandling';
 import { createCandidate, normalizePhoneE164, updateCandidate } from './candidateService';
+import { findSamePersonProfile } from './samePersonProfile';
 import { whatsappSocialLinksQueue } from '../config/queue';
 import { DocumentLinkService } from './documentLinkService';
 import { getBotState, setBotState, patchBotData, resetBotState, BotState } from './whatsappBotStateService';
@@ -664,6 +665,12 @@ async function upsertWhatsAppCandidate(state: BotState, data: Record<string, any
 
   if ((conversation as any)?.candidate_id) {
     candidateId = (conversation as any).candidate_id;
+  }
+
+  // Two profiles on one phone make the single-row lookups below return nothing, which used to
+  // create a third; the same-person check handles that case.
+  if (!candidateId) {
+    candidateId = (await findSamePersonProfile({ name: data.name, phone: normalizedPhone, email }))?.id ?? null;
   }
 
   if (!candidateId && normalizedPhone) {

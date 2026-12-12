@@ -1,6 +1,7 @@
 import { supabaseAdminClient } from '../config/database';
 import { fetchParser } from '../utils/parserService';
 import { clampCandidateText, flattenCandidateListField, isEmptyOrPlaceholderValue } from '../utils/candidateFieldFormat';
+import { cleanParsedCandidate } from '../utils/parsedCvCleanup';
 
 interface ExtractionData {
   nationality?: string;
@@ -64,13 +65,23 @@ function normalizeExtractedFields(data: Record<string, any>): Record<string, any
   return out;
 }
 
+/** The values whose field is still empty on the record: an existing profile is never overwritten. */
+export function onlyEmptyFields(current: Record<string, any>, next: Record<string, any>): Record<string, any> {
+  return Object.fromEntries(
+    Object.entries(next).filter(
+      ([field, value]) => !isEmptyOrPlaceholderValue(value) && field in current && isEmptyOrPlaceholderValue(current[field])
+    )
+  );
+}
+
 /**
  * Extract candidate data from CV using Python parser
  */
 export async function extractCandidateData(
   candidateId: string,
   cvUrl: string,
-  userId: string
+  userId: string,
+  options?: { onlyFillEmpty?: boolean }
 ) {
   try {
     // Call Python CV parser
@@ -82,10 +93,18 @@ export async function extractCandidateData(
 
     const extractedData: ExtractionData = extractionResult.data;
 
-    const normalizedData = normalizeExtractedFields(extractedData);
+    let normalizedData = normalizeExtractedFields(cleanParsedCandidate(extractedData as Record<string, any>));
 
     // Update candidate with extracted data
     const db = supabaseAdminClient();
+    if (options?.onlyFillEmpty) {
+      const { data: current, error: readError } = await db.from('candidates').select('*').eq('id', candidateId).single();
+      if (readError) throw new Error(`Failed to read candidate: ${readError.message}`);
+      // Contact details decide who receives the profile link, so a file sent through the open web
+      // form never adds them to a profile that already existed.
+      const { phone: _phone, email: _email, ...rest } = normalizedData;
+      normalizedData = onlyEmptyFields(current, rest);
+    }
     const { data, error } = await db
       .from('candidates')
       .update(clampCandidateVarcharFields({

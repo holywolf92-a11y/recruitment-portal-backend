@@ -5,6 +5,9 @@ import { ParsingJobsService } from '../services/parsingJobsService';
 import { checkForDuplicates, createCandidate, CreateCandidateData, normalizePhoneE164 } from '../services/candidateService';
 import { CandidateMatcher } from '../services/candidateMatcher';
 import { checkDuplicateProfileForCv, type DuplicateProfileCheck } from '../services/duplicateProfileCheck';
+import { findSamePersonProfile, holdsOtherPeople } from '../services/samePersonProfile';
+import { withCandidateMatchLock } from '../utils/candidateMatchLock';
+import { cleanParsedCandidate, isInventedPerson } from '../utils/parsedCvCleanup';
 import { supabaseAdminClient } from '../config/database';
 import { callSplitAndCategorize, docTypeToFolder, preserveOriginalPdf } from '../services/splitUploadService';
 import { extractProfilePhotoHybrid, uploadExtractedPhotoToCandidatePhotos } from '../services/hybridPhotoExtractionService';
@@ -679,61 +682,76 @@ async function createCandidateFromParsedData(
       }
     }
 
-    // If we are about to create a candidate but the email/phone already exists,
-    // link to the existing candidate instead of failing to needs_review.
-    // This is especially important for WhatsApp forwarded CVs.
-    const preexistingId = await findSingleCandidateIdByEmailOrPhone({
-      email: candidateData.email || null,
-      phone: candidateData.phone || null,
-    });
-    if (preexistingId) {
-      const db = supabaseAdminClient();
-      await assignInboxAttachmentCandidate(attachmentId, preexistingId);
+    return await withCandidateMatchLock(async () => {
+      // If we are about to create a candidate but the email/phone already exists,
+      // link to the existing candidate instead of failing to needs_review.
+      // This is especially important for WhatsApp forwarded CVs.
+      // Same name plus phone, email or birth date is checked first: another file from this person may
+      // have created the profile while this one was being read.
+      const samePerson = options?.createAsPartnerCandidate
+        ? null
+        : await findSamePersonProfile({
+            name: candidateData.name,
+            phone: candidateData.phone,
+            email: candidateData.email,
+            fatherName: candidateData.father_name,
+            dateOfBirth: candidateData.date_of_birth,
+            cnic: candidateData.cnic,
+            passport: candidateData.passport,
+          });
+      const preexistingId = samePerson?.id ?? await findSingleCandidateIdByEmailOrPhone({
+        email: candidateData.email || null,
+        phone: candidateData.phone || null,
+      });
+      if (preexistingId) {
+        const db = supabaseAdminClient();
+        await assignInboxAttachmentCandidate(attachmentId, preexistingId);
 
-      const { data: existingCandidate } = await db
-        .from('candidates')
-        .select('*')
-        .eq('id', preexistingId)
-        .maybeSingle();
+        const { data: existingCandidate } = await db
+          .from('candidates')
+          .select('*')
+          .eq('id', preexistingId)
+          .maybeSingle();
 
-      console.log(`[CVParser] Linked attachment ${attachmentId} to existing candidate ${preexistingId} (pre-check by email/phone)`);
-      return existingCandidate;
-    }
-
-    // Create candidate (system-created, no specific userId)
-    let newCandidate: any;
-    try {
-      newCandidate = await createCandidate(candidateData);
-    } catch (createErr: any) {
-      if (isLikelyDuplicateCandidateError(createErr)) {
-        const fallbackId = await findSingleCandidateIdByEmailOrPhone({
-          email: candidateData.email || null,
-          phone: candidateData.phone || null,
-        });
-        if (fallbackId) {
-          const db = supabaseAdminClient();
-          await assignInboxAttachmentCandidate(attachmentId, fallbackId);
-
-          const { data: existingCandidate } = await db
-            .from('candidates')
-            .select('*')
-            .eq('id', fallbackId)
-            .maybeSingle();
-
-          console.warn(
-            `[CVParser] createCandidate failed due to duplicate; linked attachment ${attachmentId} to existing candidate ${fallbackId}`
-          );
-          return existingCandidate;
-        }
+        console.log(`[CVParser] Linked attachment ${attachmentId} to existing candidate ${preexistingId} (pre-check by ${samePerson ? `name and ${samePerson.by}` : 'email/phone'})`);
+        return existingCandidate;
       }
-      throw createErr;
-    }
 
-    // Link the attachment to the candidate
-    await assignInboxAttachmentCandidate(attachmentId, newCandidate.id);
+      // Create candidate (system-created, no specific userId)
+      let newCandidate: any;
+      try {
+        newCandidate = await createCandidate(candidateData);
+      } catch (createErr: any) {
+        if (isLikelyDuplicateCandidateError(createErr)) {
+          const fallbackId = await findSingleCandidateIdByEmailOrPhone({
+            email: candidateData.email || null,
+            phone: candidateData.phone || null,
+          });
+          if (fallbackId) {
+            const db = supabaseAdminClient();
+            await assignInboxAttachmentCandidate(attachmentId, fallbackId);
 
-    console.log(`[CVParser] Created candidate ${newCandidate.id} for attachment ${attachmentId}`);
-    return newCandidate;
+            const { data: existingCandidate } = await db
+              .from('candidates')
+              .select('*')
+              .eq('id', fallbackId)
+              .maybeSingle();
+
+            console.warn(
+              `[CVParser] createCandidate failed due to duplicate; linked attachment ${attachmentId} to existing candidate ${fallbackId}`
+            );
+            return existingCandidate;
+          }
+        }
+        throw createErr;
+      }
+
+      // Link the attachment to the candidate
+      await assignInboxAttachmentCandidate(attachmentId, newCandidate.id);
+
+      console.log(`[CVParser] Created candidate ${newCandidate.id} for attachment ${attachmentId}`);
+      return newCandidate;
+    });
   } catch (err) {
     console.error(`[CVParser] Failed to create candidate from parsed data:`, err);
     // Don't throw - parsing was successful, just candidate creation failed
@@ -1423,7 +1441,12 @@ export function startCvParserWorker() {
             .limit(1)
             .maybeSingle();
 
-          if (dupAttachment?.candidate_id) {
+          // The same file sent again by someone stuck on a mixed-up profile is read afresh.
+          const { data: dupProfile } = dupAttachment?.candidate_id
+            ? await db.from('candidates').select('name, passport_normalized').eq('id', dupAttachment.candidate_id).maybeSingle()
+            : { data: null };
+
+          if (dupAttachment?.candidate_id && !(dupProfile && holdsOtherPeople(dupProfile))) {
             console.log(
               `[CVParser] ⏭  Skipping attachment ${attachmentId} — duplicate file hash (sha256 match), already linked to candidate ${dupAttachment.candidate_id}`
             );
@@ -1497,7 +1520,11 @@ export function startCvParserWorker() {
           parsed = fallbackParsed?.data ?? fallbackParsed;
         }
 
-        const parsedCandidate = parsed.candidate || {};
+        if (isInventedPerson(parsed.candidate)) {
+          console.warn(`[CVParser] The reader made up a person for attachment ${attachmentId} (unreadable file); sending it to review`);
+        }
+        parsed.candidate = cleanParsedCandidate(parsed.candidate);
+        const parsedCandidate = parsed.candidate;
         const parsedIdentityFields = {
           name: parsedCandidate.full_name || parsedCandidate.name || null,
           father_name: parsedCandidate.father_name || null,
@@ -1655,6 +1682,25 @@ export function startCvParserWorker() {
           existingCandidateId = await findExistingCandidate(combinedData, {
             requireCorroborationForContactSignals,
           });
+        }
+        // The matcher gives up when several profiles share a phone, the phone is stored in another
+        // format, or the person is beyond the first 1,000 rows of its name comparison.
+        // Re-processing a file keeps the profile it is already linked to (handled just below).
+        const alreadyBound = force && !!attachmentMeta?.candidate_id;
+        if (!existingCandidateId && !createAsPartnerCandidate && !alreadyBound) {
+          const samePerson = await findSamePersonProfile({
+            name: combinedData.name,
+            phone: combinedData.phone,
+            email: combinedData.email,
+            fatherName: combinedData.father_name,
+            dateOfBirth: combinedData.date_of_birth,
+            cnic: combinedData.cnic,
+            passport: combinedData.passport || combinedData.passport_no,
+          });
+          if (samePerson) {
+            existingCandidateId = samePerson.id;
+            console.log(`[CVParser] Same person as candidate ${samePerson.id} (name and ${samePerson.by}); no new profile for attachment ${attachmentId}`);
+          }
         }
         const boundAttachmentCandidateId = attachmentMeta?.candidate_id || null;
         if (!existingCandidateId && force && boundAttachmentCandidateId) {

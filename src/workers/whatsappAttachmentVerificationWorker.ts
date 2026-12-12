@@ -5,6 +5,10 @@ import { supabaseAdminClient } from '../config/database';
 import { createLogger } from '../utils/errorHandling';
 import { CandidateMatcher } from '../services/candidateMatcher';
 import { createCandidate } from '../services/candidateService';
+import { findSamePersonProfile } from '../services/samePersonProfile';
+import { withCandidateMatchLock } from '../utils/candidateMatchLock';
+import { toCnicDigits, toPassportNumber } from '../utils/identityNumbers';
+import { cleanParsedCandidate } from '../utils/parsedCvCleanup';
 import { DocumentClassifier, DocumentType } from '../services/documentClassifier';
 import { documentVerificationQueue } from '../config/queue';
 import { fetchParser } from '../utils/parserService';
@@ -116,7 +120,7 @@ function normalizeString(value: unknown): string | undefined {
 }
 
 function hasStrongIdentity(identity: AICategorizationResponse['extracted_identity']): boolean {
-  return !!(identity?.cnic || identity?.passport_no || identity?.email);
+  return !!(toCnicDigits(identity?.cnic) || toPassportNumber(identity?.passport_no) || identity?.email);
 }
 
 function mapAiCategoryToDocumentType(aiCategory: string | undefined, fallback: string | null | undefined): DocumentType {
@@ -235,7 +239,7 @@ export function startWhatsAppAttachmentVerificationWorker() {
         return { status: 'needs_manual_review', reason: 'ai_failed' };
       }
 
-      const identity = aiResult.extracted_identity || {};
+      const identity = cleanParsedCandidate(aiResult.extracted_identity);
       const extractedCnic = normalizeString(identity.cnic);
       const extractedPassport = normalizeString(identity.passport_no);
       const extractedEmail = normalizeString(identity.email)?.toLowerCase();
@@ -312,19 +316,32 @@ export function startWhatsAppAttachmentVerificationWorker() {
       // Candidate creation rule: only create when we have at least one strong identity field.
       if (!candidateId && strong) {
         try {
-          const created = await createCandidate({
-            name: extractedName || `WhatsApp Document ${wamid}`,
-            father_name: extractedFather,
-            cnic: extractedCnic,
-            passport: extractedPassport,
-            email: extractedEmail,
-            date_of_birth: extractedDob,
-            source: 'WhatsApp',
-            status: 'Applied',
-            auto_extracted: true,
-            needs_review: true,
+          // The CV sent with this document may have created the profile a moment ago.
+          candidateId = await withCandidateMatchLock(async () => {
+            const samePerson = await findSamePersonProfile({
+              name: extractedName,
+              phone: fromPhone,
+              email: extractedEmail,
+              fatherName: extractedFather,
+              dateOfBirth: extractedDob,
+              cnic: extractedCnic,
+              passport: extractedPassport,
+            });
+            if (samePerson) return samePerson.id;
+            const created = await createCandidate({
+              name: extractedName || `WhatsApp Document ${wamid}`,
+              father_name: extractedFather,
+              cnic: extractedCnic,
+              passport: extractedPassport,
+              email: extractedEmail,
+              date_of_birth: extractedDob,
+              source: 'WhatsApp',
+              status: 'Applied',
+              auto_extracted: true,
+              needs_review: true,
+            });
+            return created?.id ? String(created.id) : null;
           });
-          candidateId = created?.id ? String(created.id) : null;
         } catch (err) {
           // If createCandidate detects a duplicate, fall back to matching (or manual review) instead of failing the job.
           const msg = err instanceof Error ? err.message : String(err);

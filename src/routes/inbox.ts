@@ -18,6 +18,8 @@ import {
 import { cvParsingQueue } from '../config/queue';
 import { ParsingJobsService } from '../services/parsingJobsService';
 import { authenticate } from '../middleware/auth';
+import { holdsOtherPeople } from '../services/samePersonProfile';
+import { findCvRepeats, type CvEntry, type RepeatInfo } from '../utils/cvInboxRepeats';
 import { requireRole } from '../middleware/rbac';
 
 const router = Router();
@@ -38,6 +40,48 @@ function chunkArray<T>(arr: T[], size: number): T[][] {
     chunks.push(arr.slice(i, i + size));
   }
   return chunks;
+}
+
+const CV_INBOX_KINDS =
+  'attachment_kind.eq.cv,attachment_kind.eq.unknown,attachment_type.eq.cv,attachment_type.is.null,parsing_status.eq.needs_review';
+
+/**
+ * Looks up every CV Inbox entry of the people on this page, including ones older than the chosen
+ * period, so a CV that came before is recognised. The list still loads if this lookup fails.
+ */
+async function loadCvRepeats(db: ReturnType<typeof supabaseAdminClient>, candidateIds: string[]): Promise<Map<string, RepeatInfo>> {
+  try {
+    const chunks = chunkArray([...new Set(candidateIds)], 80);
+    const profileLookups = chunks.map((chunk) => db.from('candidates').select('id, name, passport_normalized').in('id', chunk));
+    const lookups = chunks.flatMap((chunk) =>
+      ['candidate_id', 'linked_candidate_id'].map((column) =>
+        db
+          .from('inbox_attachments')
+          .select('id, file_name, mime_type, document_type, candidate_id, linked_candidate_id, sha256, created_at, inbox_messages(source)')
+          .in(column, chunk)
+          .or(CV_INBOX_KINDS)
+          .order('created_at', { ascending: false })
+          .limit(1000)
+      )
+    );
+    const entries: CvEntry[] = [];
+    for (const { data, error } of await Promise.all(lookups)) {
+      if (error) throw new Error(error.message);
+      for (const row of (data as any[]) || []) {
+        if (isAllowedCvInboxMime({ mimeType: row.mime_type, fileName: row.file_name, source: row.inbox_messages?.source })) entries.push(row);
+      }
+    }
+    // Several files on a mixed-up profile are different people, not repeats.
+    const mixedUp = new Set<string>();
+    for (const { data, error } of await Promise.all(profileLookups)) {
+      if (error) throw new Error(error.message);
+      for (const profile of data || []) if (holdsOtherPeople(profile)) mixedUp.add(profile.id);
+    }
+    return findCvRepeats(entries.filter((e) => !mixedUp.has(e.candidate_id || e.linked_candidate_id || '')));
+  } catch (err) {
+    console.error('[CVInbox] Repeat lookup failed (non-fatal):', err instanceof Error ? err.message : err);
+    return new Map();
+  }
 }
 
 function isAllowedCvInboxMime(args: { mimeType?: string | null; fileName?: string | null; source?: string | null }): boolean {
@@ -378,7 +422,7 @@ router.get(
          inbox_messages(source, received_at, status, payload)`,
         { count: 'exact' }
       )
-      .or('attachment_kind.eq.cv,attachment_kind.eq.unknown,attachment_type.eq.cv,attachment_type.is.null,parsing_status.eq.needs_review')
+      .or(CV_INBOX_KINDS)
       // Audio/video WhatsApp messages are stored but cannot be parsed as CVs; exclude them from CV Inbox.
       .not('mime_type', 'ilike', 'audio/%')
       .not('mime_type', 'ilike', 'video/%')
@@ -426,6 +470,8 @@ router.get(
         }
       }
     }
+
+    const repeats = await loadCvRepeats(db, rows.map((r) => r.candidate_id || r.linked_candidate_id).filter(Boolean));
 
     const items = rows
       // Optional source filter (applied in JS since nested resource filter varies by PG version)
@@ -481,6 +527,7 @@ router.get(
           senderName: extractSenderName(payload),
           senderContact: extractSenderContact(payload, msg?.source),
           senderContactNote: deriveSenderContactNote(payload, msg?.source),
+          repeat: repeats.get(r.id) || null,
         };
       });
 

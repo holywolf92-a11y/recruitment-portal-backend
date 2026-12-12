@@ -1,3 +1,4 @@
+import { toCnicDigits, toPassportNumber } from '../utils/identityNumbers';
 import { supabaseAdminClient } from '../config/database';
 import { logProfileCreated, logProfileUpdated } from './timelineService';
 import { DocumentLinkService } from './documentLinkService';
@@ -6,17 +7,11 @@ import { deriveProfilePhotoStorageRef } from '../utils/profilePhotoStorage';
 
 // Normalization helper functions
 export function normalizeCNIC(cnic: string): string | null {
-  if (!cnic) return null;
-  // Extract only digits from CNIC
-  const digitsOnly = cnic.replace(/\D/g, '');
-  // CNIC should be 13 digits
-  return digitsOnly.length === 13 ? digitsOnly : null;
+  return toCnicDigits(cnic);
 }
 
 export function normalizePassport(passport: string): string | null {
-  if (!passport) return null;
-  // Trim whitespace and convert to uppercase
-  return passport.trim().toUpperCase();
+  return toPassportNumber(passport);
 }
 
 export function normalizePhoneE164(phone: string): string | null {
@@ -243,7 +238,11 @@ export async function generateCandidateCode(): Promise<string> {
       .from('candidates')
       .select('candidate_code')
       .like('candidate_code', `${prefix}%`)
-      .limit(10000);
+      // Supabase returns at most 1,000 rows however high the limit is. Newest first keeps the
+      // highest number in view; unordered, a month with over 1,000 candidates could miss it and
+      // stop every new registration.
+      .order('created_at', { ascending: false })
+      .limit(1000);
 
     let maxSequence = 0;
 

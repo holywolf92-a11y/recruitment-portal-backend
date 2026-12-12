@@ -1,3 +1,4 @@
+import { toCnicDigits, toPassportNumber } from '../utils/identityNumbers';
 import { supabaseAdminClient } from '../config/database';
 import { createLogger } from '../utils/errorHandling';
 import { normalizePhoneE164 } from './candidateService';
@@ -59,6 +60,29 @@ export class CandidateMatcher {
     return short.some((w) => !this.GENERIC_NAME_WORDS.has(w));
   }
 
+  /**
+   * Same name apart from spacing, spelling of common names, one or two wrong letters, or a word
+   * added or dropped. Only meaningful next to a matching phone, email or date of birth.
+   */
+  static namesAgree(a: string | null | undefined, b: string | null | undefined): boolean {
+    const x = this.normalizeName(String(a ?? '')).trim();
+    const y = this.normalizeName(String(b ?? '')).trim();
+    if (!x || !y) return false;
+    if (x === y || x.replace(/ /g, '') === y.replace(/ /g, '')) return true;
+    if (this.namesShareAllWords(x, y)) return true;
+    return Math.min(x.length, y.length) >= 8 && this.calculateSimilarity(x, y) >= 0.9;
+  }
+
+  /** At least two words, one of them not a title or very common family name. */
+  static isFullName(name: string | null | undefined): boolean {
+    const words = this.normalizeName(String(name ?? '')).split(' ').filter(Boolean);
+    return words.length >= 2 && words.some((w) => !this.GENERIC_NAME_WORDS.has(w));
+  }
+
+  static toIsoDate(value: string | null | undefined): string | null {
+    return this.parseDateToISO(value ? String(value) : null);
+  }
+
   /** Name / father's name / date of birth that disagree; two or more means "maybe a different person". */
   static getHardIdConflictReasons(
     criteria: MatchCriteria,
@@ -103,8 +127,7 @@ export class CandidateMatcher {
   }
 
   private static normalizePassport(passport: string): string | null {
-    if (!passport) return null;
-    return passport.trim().toUpperCase();
+    return toPassportNumber(passport);
   }
 
   private static parseDateToISO(dateStr: string | null | undefined): string | null {
@@ -539,7 +562,7 @@ export class CandidateMatcher {
    * Normalize CNIC to digits only
    */
   private static normalizeCnic(cnic: string): string {
-    return cnic.replace(/[^\d]/g, '');
+    return toCnicDigits(cnic) ?? '';
   }
 
   /**

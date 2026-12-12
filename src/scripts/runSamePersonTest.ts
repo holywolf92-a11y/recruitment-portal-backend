@@ -3,6 +3,7 @@
  * CV Inbox repeat marker. Run: npm run test:same-person
  */
 import assert from 'node:assert/strict';
+import { planMergeFields } from '../utils/mergeFields';
 import { findSamePersonProfile, holdsOtherPeople, isInventedProfile, isPlaceholderName, isSamePerson, phoneKey, pickBestProfile, pickSiblingProfile, type PersonDetails, type ProfileRow } from '../services/samePersonProfile';
 import { onlyEmptyFields } from '../services/extractionService';
 import { withCandidateMatchLock } from '../utils/candidateMatchLock';
@@ -145,6 +146,18 @@ const cases: Array<[string, () => void | Promise<void>]> = [
     assert.equal(pickSiblingProfile('Kamran Akmal', []), null);
     assert.equal(isInventedProfile({ name: "string (the candidate's real name" }), true);
     assert.equal(isInventedProfile({ name: 'John Doerr' }), false);
+  }],
+  ['merging: the kept profile only takes what it is missing', () => {
+    const photo = { profile_photo_url: 'a', profile_photo_bucket: 'b', profile_photo_path: 'c' };
+    const winner = { name: 'Ali', phone: '+923001112223', email: null, passport_normalized: 'AVAILABLE', education: '[]', cv_received: true, field_sources: { phone: { source: 'manual' } } };
+    const loser = { name: 'Ali', phone: '+923009998887', email: 'ali@x.pk', passport_normalized: 'AB9876543', cnic_normalized: '1234', education: 'Matric', passport_received: true, religion: 'Islam', ...photo, field_sources: { email: { source: 'cv' } } };
+    const plan = planMergeFields(winner, loser);
+    assert.deepEqual(plan.updates, { passport_normalized: 'AB9876543', email: 'ali@x.pk', education: 'Matric', ...photo });
+    assert.equal(plan.extras.passport_received, true);
+    assert.equal(plan.extras.religion, 'Islam');
+    assert.deepEqual(plan.extras.field_sources, { phone: { source: 'manual' }, email: { source: 'cv' } });
+    assert.deepEqual(planMergeFields(loser, loser), { updates: {}, extras: {} });
+    assert.deepEqual(Object.keys(planMergeFields({ ...winner, profile_photo_path: 'own' }, loser).updates).filter((f) => f.startsWith('profile_photo')), []);
   }],
   ['CV Inbox: later CVs of one person are repeats; passports and unlinked files are not', () => {
     const r = findCvRepeats([

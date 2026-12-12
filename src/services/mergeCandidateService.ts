@@ -14,6 +14,7 @@
  *   • Field-filling: winner's NULL fields filled from loser (or overwritten for loser_wins)
  *   • inbox_attachments  — candidate_id pointer re-targeted
  *   • candidate_documents — moved to winner; duplicates deleted
+ *   • WhatsApp chats, history, generated CVs — moved right after the transaction (see moveLinkedRecords)
  *   • candidate_merges   — immutable audit row + pre-merge snapshot
  *
  * Usage:
@@ -22,6 +23,9 @@
 
 import { supabaseAdminClient } from '../config/database';
 import { createLogger } from '../utils/errorHandling';
+import { planMergeFields, UNIQUE_FIELDS } from '../utils/mergeFields';
+import { createTimelineEvent, EventCategories } from './timelineService';
+import { updateMissingFields } from './progressiveDataCompletionService';
 
 const logger = createLogger('MergeCandidateService');
 
@@ -97,7 +101,8 @@ export async function mergeCandidates(
     'profile_photo_url', 'profile_photo_bucket', 'profile_photo_path',
   ];
 
-  const updates: Record<string, any> = {};
+  let updates: Record<string, any> = {};
+  let extras: Record<string, any> = {};
   const fieldsFilledIn: string[] = [];
 
   if (strategy === 'loser_wins') {
@@ -108,14 +113,8 @@ export async function mergeCandidates(
       }
     }
   } else if (strategy === 'winner_wins') {
-    for (const field of FILLABLE_FIELDS) {
-      const winnerEmpty = winner[field] === null || winner[field] === undefined || winner[field] === '';
-      const loserHas = loser[field] !== null && loser[field] !== undefined && loser[field] !== '';
-      if (winnerEmpty && loserHas) {
-        updates[field] = loser[field];
-        fieldsFilledIn.push(field);
-      }
-    }
+    ({ updates, extras } = planMergeFields(winner, loser));
+    fieldsFilledIn.push(...Object.keys(updates));
   } else if (strategy === 'manual' && options.fieldOverrides) {
     Object.assign(updates, options.fieldOverrides);
     fieldsFilledIn.push(...Object.keys(options.fieldOverrides));
@@ -152,6 +151,19 @@ export async function mergeCandidates(
   // ── Phase 2 (atomic write): Single PG transaction via RPC ────────────────
   //    merge_candidates_atomic() does SELECT FOR UPDATE on both rows first,
   //    preventing concurrent merges. Any failure auto-rolls back all steps.
+  //
+  // Email, CNIC, passport and Gmail thread may exist on one profile only, and the database checks
+  // that while the loser still holds them. So the loser lets go first (the snapshot above keeps the
+  // values) and gets them back if the merge fails.
+  const release = UNIQUE_FIELDS.filter((f) => loser[f] && (f in updates || f in extras));
+  const released = Object.fromEntries(release.map((f) => [f, loser[f]]));
+  if (release.length > 0) {
+    const { error } = await db
+      .from('candidates')
+      .update(Object.fromEntries(release.map((f) => [f, null])))
+      .eq('id', loserId);
+    if (error) throw new Error(`Merge failed (nothing changed): ${error.message}`);
+  }
   const { data: rpcResult, error: rpcError } = await (db as any).rpc('merge_candidates_atomic', {
     p_winner_id:          winnerId,
     p_loser_id:           loserId,
@@ -167,6 +179,10 @@ export async function mergeCandidates(
 
   if (rpcError) {
     // Postgres automatically rolled back — no partial state exists
+    if (release.length > 0) {
+      const { error } = await db.from('candidates').update(released).eq('id', loserId);
+      if (error) logger.error('Could not give the released values back', { loserId, released, error: error.message });
+    }
     logger.error('merge_candidates_atomic RPC failed — full rollback guaranteed', rpcError);
     throw new Error(`Merge failed (rolled back): ${rpcError.message}`);
   }
@@ -180,8 +196,45 @@ export async function mergeCandidates(
     fieldsFilledIn,
   };
 
+  if (Object.keys(extras).length > 0) {
+    const { error } = await db.from('candidates').update(extras).eq('id', winnerId);
+    if (error) logger.error('Merge: extra details not copied', { winnerId, loserId, fields: Object.keys(extras), error: error.message });
+  }
+  await moveLinkedRecords(winnerId, loserId);
+  await updateMissingFields(winnerId).catch((err) => logger.warn('Merge: missing fields not recalculated', { winnerId, error: String(err) }));
+  await createTimelineEvent({
+    candidate_id: winnerId,
+    event_category: EventCategories.PROFILE,
+    event_type: 'profile.merged',
+    metadata: {
+      merged_code: loser.candidate_code,
+      merged_name: loser.name,
+      merged_phone: loser.phone,
+      merged_email: loser.email,
+      merged_by: mergedBy,
+      merge_audit_id: result.mergeAuditId,
+    },
+  }).catch((err) => logger.warn('Merge: history entry not written', { winnerId, error: String(err) }));
+
   logger.info('Candidate merge complete (atomic, locked)', result);
   return result;
+}
+
+/** Records the database function leaves behind. Each is independent: one failing is logged, not fatal. */
+async function moveLinkedRecords(winnerId: string, loserId: string): Promise<void> {
+  const db = supabaseAdminClient();
+  const moves: Array<[table: string, column: string]> = [
+    ['inbox_attachments', 'linked_candidate_id'],
+    ['whatsapp_conversations', 'candidate_id'],
+    ['candidate_timeline', 'candidate_id'],
+    ['extraction_history', 'candidate_id'],
+    ['generated_cvs', 'candidate_id'],
+    ['job_candidate_recommendations', 'candidate_id'],
+  ];
+  for (const [table, column] of moves) {
+    const { error } = await db.from(table).update({ [column]: winnerId }).eq(column, loserId);
+    if (error) logger.warn('Merge: linked records stay on the removed profile', { table, winnerId, loserId, error: error.message });
+  }
 }
 
 /**

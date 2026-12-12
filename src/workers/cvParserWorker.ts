@@ -8,6 +8,8 @@ import { checkDuplicateProfileForCv, type DuplicateProfileCheck } from '../servi
 import { findSamePersonProfile, holdsOtherPeople, isInventedProfile, pickSiblingProfile } from '../services/samePersonProfile';
 import { withCandidateMatchLock } from '../utils/candidateMatchLock';
 import { cleanParsedCandidate, isInventedPerson } from '../utils/parsedCvCleanup';
+import { convertWordToPdf, isWordFile, pdfNameOf, UnreadableWordFileError } from '../services/wordCv';
+import { isCvByContent } from '../services/cvContentCheck';
 import { supabaseAdminClient } from '../config/database';
 import { callSplitAndCategorize, docTypeToFolder, preserveOriginalPdf } from '../services/splitUploadService';
 import { extractProfilePhotoHybrid, uploadExtractedPhotoToCandidatePhotos } from '../services/hybridPhotoExtractionService';
@@ -1323,7 +1325,8 @@ export function startCvParserWorker() {
           .select('file_name, mime_type, storage_bucket, storage_path, sha256, candidate_id, linked_candidate_id, parsing_status, attachment_kind, attachment_type, inbox_message_id, inbox_messages(payload, source)')
           .eq('id', attachmentId)
           .maybeSingle();
-        if (!force && attachmentMeta?.attachment_kind !== 'cv') {
+        const isWord = isWordFile(attachmentMeta?.file_name, attachmentMeta?.mime_type);
+        if (!force && attachmentMeta?.attachment_kind !== 'cv' && !isWord) {
           console.log(
             `[CVParser] ⏭  Skipping attachment ${attachmentId} — attachment_kind=${attachmentMeta?.attachment_kind || 'null'} is not cv`
           );
@@ -1404,19 +1407,10 @@ export function startCvParserWorker() {
         // ──────────────────────────────────────────────────────────────────────
 
         const storageBucket = attachmentMeta?.storage_bucket || STORAGE_BUCKET;
-        const storagePath = attachmentMeta?.storage_path;
+        let storagePath = attachmentMeta?.storage_path;
         if (!storagePath) {
           throw new Error(`Attachment storage_path missing for attachmentId=${attachmentId}`);
         }
-
-        // Create a fresh signed URL just-in-time (avoid queue delays causing expiry).
-        const { data: signed, error: signedErr } = await db.storage
-          .from(storageBucket)
-          .createSignedUrl(storagePath, 3600);
-        if (signedErr || !signed?.signedUrl) {
-          throw new Error(`Failed to create signed URL for attachment: ${signedErr?.message || 'unknown error'}`);
-        }
-        const fileUrl = signed.signedUrl;
 
         // Download bytes from storage for identity extraction (base64).
         const download = await db.storage.from(storageBucket).download(storagePath);
@@ -1426,14 +1420,13 @@ export function startCvParserWorker() {
           throw new Error(`Failed to download attachment from storage: ${downloadError?.message || 'unknown error'}`);
         }
         const fileArrayBuffer = await (fileData as Blob).arrayBuffer();
-        const fileBytes = Buffer.from(fileArrayBuffer);
+        let fileBytes: Buffer = Buffer.from(fileArrayBuffer);
         if (fileBytes.length === 0) {
           throw new Error('Downloaded attachment is empty');
         }
-        const fileBase64 = fileBytes.toString('base64');
 
-        const fileName = attachmentMeta?.file_name || 'upload.pdf';
-        const mimeType =
+        let fileName = attachmentMeta?.file_name || 'upload.pdf';
+        let mimeType =
           attachmentMeta?.mime_type ||
           (fileName.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream');
 
@@ -1471,6 +1464,70 @@ export function startCvParserWorker() {
           }
         }
         // ─────────────────────────────────────────────────────────────────────────
+
+        // ── Word file: read it as a PDF from here on ─────────────────────────────
+        if (isWord) {
+          try {
+            fileBytes = await convertWordToPdf(fileBytes, fileName);
+          } catch (err) {
+            if (!(err instanceof UnreadableWordFileError)) throw err; // the job tries again
+            console.warn(`[CVParser] Word attachment ${attachmentId} can't be opened: ${err.message}`);
+            await setJobAndAttachmentStatus('failed', {
+              finished_at: new Date().toISOString(),
+              error_code: 'WORD_FILE_UNREADABLE',
+              error_message: err.message,
+            });
+            return { skipped: true, reason: 'word_file_unreadable' };
+          }
+
+          // Contracts and job descriptions also arrive as Word files; those are not read as CVs.
+          const pdfName = pdfNameOf(fileName);
+          if (!force && !(await isCvByContent({ content: fileBytes, fileName: pdfName }))) {
+            console.log(`[CVParser] ⏭  Word attachment ${attachmentId} is not a CV`);
+            await setJobAndAttachmentStatus('extracted', {
+              finished_at: new Date().toISOString(),
+              skipped_reason: 'non_cv_attachment',
+              error_code: null,
+              error_message: null,
+            });
+            return { skipped: true, reason: 'non_cv_attachment' };
+          }
+
+          const pdfPath = `${storagePath}.pdf`;
+          const pdfUpload = await db.storage
+            .from(storageBucket)
+            .upload(pdfPath, fileBytes, { upsert: true, contentType: 'application/pdf' });
+          if (pdfUpload.error) throw new Error(`Failed to save the PDF of a Word CV: ${pdfUpload.error.message}`);
+
+          // sha256 stays that of the Word file, so the same file sent again is still recognised.
+          const { error: pdfRowError } = await db
+            .from('inbox_attachments')
+            .update({
+              storage_path: pdfPath,
+              file_name: pdfName,
+              mime_type: 'application/pdf',
+              attachment_kind: 'cv',
+              document_type: null,
+            })
+            .eq('id', attachmentId);
+          if (pdfRowError) throw new Error(`Failed to switch a Word CV to its PDF: ${pdfRowError.message}`);
+
+          storagePath = pdfPath;
+          fileName = pdfName;
+          mimeType = 'application/pdf';
+          attachmentMeta!.attachment_kind = 'cv';
+        }
+
+        const fileBase64 = fileBytes.toString('base64');
+
+        // Create a fresh signed URL just-in-time (avoid queue delays causing expiry).
+        const { data: signed, error: signedErr } = await db.storage
+          .from(storageBucket)
+          .createSignedUrl(storagePath, 3600);
+        if (signedErr || !signed?.signedUrl) {
+          throw new Error(`Failed to create signed URL for attachment: ${signedErr?.message || 'unknown error'}`);
+        }
+        const fileUrl = signed.signedUrl;
 
         const payloadObj = {
           attachment_id: attachmentId,

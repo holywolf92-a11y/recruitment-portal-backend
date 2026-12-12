@@ -19,6 +19,7 @@ import { cvParsingQueue } from '../config/queue';
 import { ParsingJobsService } from '../services/parsingJobsService';
 import { authenticate } from '../middleware/auth';
 import { holdsOtherPeople } from '../services/samePersonProfile';
+import { isWordFile } from '../services/wordCv';
 import { findCvRepeats, type CvEntry, type RepeatInfo } from '../utils/cvInboxRepeats';
 import { requireRole } from '../middleware/rbac';
 
@@ -92,9 +93,9 @@ function isAllowedCvInboxMime(args: { mimeType?: string | null; fileName?: strin
   const isWhatsAppSource = source.startsWith('whatsapp');
   const looksLikePdf = mime === 'application/pdf' || fileName.endsWith('.pdf');
 
-  // WhatsApp channel is PDF-only.
+  // WhatsApp: PDF and Word files only.
   if (isWhatsAppSource) {
-    return looksLikePdf;
+    return looksLikePdf || isWordFile(args.fileName, args.mimeType);
   }
 
   // Always allow real document CVs
@@ -622,7 +623,7 @@ router.post(
       linkedCandidateId: linked_candidate_id ?? candidate_id,
     });
     
-    const shouldEnqueue = attachment?.attachment_kind === 'cv';
+    const shouldEnqueue = attachment?.attachment_kind === 'cv' || isWordFile(attachment?.file_name, attachment?.mime_type);
     let jobInfo = null;
     
     if (shouldEnqueue) {

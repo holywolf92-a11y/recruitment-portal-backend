@@ -4,6 +4,7 @@ import { DOCUMENT_CATEGORIES, VERIFICATION_STATUS } from '../config/documentCate
 import { createCandidate, normalizeCNIC, normalizePassport, normalizePhoneE164 } from './candidateService';
 import { createInboxMessage } from './inboxService';
 import { createAttachment, enqueueCvParsingJobForAttachment } from './inboxAttachmentService';
+import { isWordFile } from './wordCv';
 
 const STORAGE_BUCKET = 'documents';
 
@@ -429,7 +430,7 @@ export async function ingestPartnerBulkAttachment(args: {
   });
 
   let parsingJobId: string | null = null;
-  if (attachment?.attachment_kind === 'cv') {
+  if (attachment?.attachment_kind === 'cv' || isWordFile(attachment?.file_name, attachment?.mime_type)) {
     const queued = await enqueueCvParsingJobForAttachment(attachment.id, { force: false, expiresInSeconds: 3600 });
     parsingJobId = queued.jobId || null;
   }

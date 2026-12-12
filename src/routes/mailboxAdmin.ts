@@ -16,6 +16,7 @@ import { Router, Request, Response } from 'express';
 import { supabaseAdminClient } from '../config/database';
 import { isCvByContent, isPdfFile } from '../services/cvContentCheck';
 import { enqueueCvParsingJobForAttachment } from '../services/inboxAttachmentService';
+import { isWordFile } from '../services/wordCv';
 import { asyncHandler, createLogger } from '../utils/errorHandling';
 import {
   getLocalMailboxState,
@@ -66,7 +67,8 @@ router.post(
         if (!att) { results.push({ id, result: 'not_found' }); continue; }
         if (att.candidate_id) { results.push({ id, result: 'already_linked' }); continue; }
 
-        if (att.attachment_kind !== 'cv') {
+        // Word files are checked by the job itself, once they are a PDF.
+        if (att.attachment_kind !== 'cv' && !isWordFile(att.file_name, att.mime_type)) {
           if (!isPdfFile(att.file_name, att.mime_type)) { results.push({ id, result: 'not_pdf' }); continue; }
           const file = await db.storage.from(att.storage_bucket).download(att.storage_path);
           if (file.error || !file.data) throw file.error || new Error('file missing in storage');

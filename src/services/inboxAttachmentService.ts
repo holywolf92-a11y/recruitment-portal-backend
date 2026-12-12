@@ -6,6 +6,7 @@ import { memCreateAttachment, memListAttachmentsForMessage, memDeleteAttachment 
 import { DocumentClassifier } from './documentClassifier';
 import { enqueueDocumentLink } from '../queues/documentLinkQueue';
 import { ParsingJobsService } from './parsingJobsService';
+import { isWordFile } from './wordCv';
 
 const logger = createLogger('InboxAttachmentService');
 
@@ -363,7 +364,10 @@ export async function enqueueCvParsingJobForAttachment(
 
   try {
     const attachment = await getAttachmentById(attachmentId);
-    if (!options?.force && attachment?.attachment_kind !== 'cv') {
+    // The job turns a Word file into a PDF and checks by its content that it is a CV.
+    const isWord = isWordFile(attachment?.file_name, attachment?.mime_type);
+
+    if (!options?.force && attachment?.attachment_kind !== 'cv' && !isWord) {
       logger.info('Skipping CV parsing enqueue for non-CV attachment', {
         attachmentId,
         attachmentKind: attachment?.attachment_kind,
@@ -372,7 +376,7 @@ export async function enqueueCvParsingJobForAttachment(
       return { jobId: null, status: 'skipped_non_cv' as const };
     }
 
-    if (!isPdfAttachmentForCvParsing({ mimeType: attachment?.mime_type, fileName: attachment?.file_name })) {
+    if (!isWord && !isPdfAttachmentForCvParsing({ mimeType: attachment?.mime_type, fileName: attachment?.file_name })) {
       logger.warn('Skipping CV parsing enqueue for non-PDF attachment', {
         attachmentId,
         fileName: attachment?.file_name,

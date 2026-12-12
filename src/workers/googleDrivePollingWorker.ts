@@ -16,6 +16,7 @@
 import { createLogger, AppError, ErrorType } from '../utils/errorHandling';
 import { createInboxMessage, updateInboxMessage } from '../services/inboxService';
 import { createAttachment, enqueueCvParsingJobForAttachment } from '../services/inboxAttachmentService';
+import { isWordFile } from '../services/wordCv';
 import { supabaseAdminClient } from '../config/database';
 import {
   isDriveConfigured,
@@ -224,7 +225,8 @@ async function processDriveFile(
       return 'skipped';
     }
 
-    await enqueueCvParsingJobForAttachment(attachment.id, { force: true });
+    // force skips the content check, which Word files need: not every Word file is a CV.
+    await enqueueCvParsingJobForAttachment(attachment.id, { force: !isWordFile(file.name, file.mimeType) });
 
     await updateInboxMessage(inboxMessage.id, {
       status: 'processing',

@@ -7,6 +7,7 @@ import { createAttachment, enqueueCvParsingJobForAttachment } from '../services/
 import { fetchMediaMetadata, downloadMedia, sendMessage } from '../services/whatsappService';
 import { whatsappAttachmentVerificationQueue } from '../config/queue';
 import { saveInboundMediaCopyByWamid } from '../services/whatsappInboundMediaService';
+import { isWordFile } from '../services/wordCv';
 
 const logger = createLogger('WhatsAppMediaWorker');
 
@@ -66,12 +67,14 @@ export function startWhatsAppMediaWorker() {
       const normalizedMime = String(mimeType || '').toLowerCase();
       const unsupportedFileExtension = getUnsupportedWhatsAppFileExtension(fileName);
 
-      // Business rule: WhatsApp channel is CV-only and CVs must be PDFs.
+      // Business rule: WhatsApp channel is CV-only and CVs must be PDF or Word files.
       // Default is ON; can be disabled via env for emergencies.
       const enforcePdfOnly = String(process.env.WHATSAPP_ENFORCE_PDF_ONLY ?? 'true').toLowerCase() !== 'false';
       const looksLikePdf = normalizedMime === 'application/pdf' || String(fileName).toLowerCase().endsWith('.pdf');
+      const looksLikeWord = isWordFile(fileName, mimeType);
+      const rejectedType = enforcePdfOnly && !looksLikePdf && !looksLikeWord;
 
-      if (unsupportedFileExtension || (enforcePdfOnly && !looksLikePdf)) {
+      if (unsupportedFileExtension || rejectedType) {
         try {
           const db = supabaseAdminClient();
           await db.from('inbox_messages').update({ status: 'processed' }).eq('id', inboxMessageId);
@@ -82,13 +85,13 @@ export function startWhatsAppMediaWorker() {
           });
         }
 
-        // Best-effort: optionally tell sender to resend as PDF.
+        // Best-effort: optionally tell sender to resend as PDF or Word.
         const shouldReply = String(process.env.WHATSAPP_SEND_REJECT_REPLY ?? 'false').toLowerCase() === 'true';
-        if (shouldReply && enforcePdfOnly && !looksLikePdf) {
+        if (shouldReply && rejectedType) {
           try {
             const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
             if (phoneNumberId) {
-              await sendMessage(phoneNumberId, accessToken, fromPhone, 'Please send your CV as a PDF document only.');
+              await sendMessage(phoneNumberId, accessToken, fromPhone, 'Please send your CV as a PDF or Word document only.');
             }
           } catch (err) {
             logger.warn('Failed to send WhatsApp PDF-only reply (non-fatal)', {
@@ -116,7 +119,7 @@ export function startWhatsAppMediaWorker() {
 
         return {
           skippedUnsupported: !!unsupportedFileExtension,
-          skippedNonPdf: enforcePdfOnly && !looksLikePdf,
+          skippedNonPdf: rejectedType,
           extension: unsupportedFileExtension,
           fileName,
           mimeType,
@@ -165,7 +168,16 @@ export function startWhatsAppMediaWorker() {
         !normalizedMime.startsWith('image/') &&
         (attachmentType === 'document' || (attachment as any)?.attachment_kind === 'cv');
 
-      if (isUnsupportedMedia) {
+      if (looksLikeWord) {
+        // The job makes a PDF of it and decides by its content whether it is a CV. Staff keep
+        // seeing the file the customer sent: WhatsApp deletes it after ~7 days.
+        await saveInboundMediaCopyByWamid(wamid).catch(() => null);
+        try {
+          await enqueueCvParsingJobForAttachment(attachment.id, { force: false, expiresInSeconds: 3600 });
+        } catch (err) {
+          logger.error('Failed to enqueue CV parsing for a Word file (non-fatal)', err, { attachmentId: attachment.id });
+        }
+      } else if (isUnsupportedMedia) {
         // Video / audio cannot be parsed as a CV or verified as an identity document.
         // Store the file (already done) and log — no queue job created.
         logger.warn('Skipping unsupported media type (video/audio) — no parsing or verification job created', {
